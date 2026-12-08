@@ -104,7 +104,7 @@ def _noncredential_context(text, match, format_hint):
         if normalized == 'accesskey' and value.casefold() == 'accesskey' and re.match(r"""['"]\s*,?""", suffix):
             return True
         if normalized == 'this.credentials' and re.fullmatch(
-                r'(?:input|options|this)\.credentials', value):
+                r'(?:input|options|this)\.credentials(?:\\[nrt])*', value):
             return True
     return False
 

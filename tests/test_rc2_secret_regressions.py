@@ -18,6 +18,7 @@ from utils.secret_indicator_viewer import _string_context
     "accesskey: 'accessKey',",
     "password: true,",
     "this.credentials = input.credentials",
+    r"this.credentials = input.credentials\n",
     "this.credentials = options.credentials || this.credentials",
     "connectionString='data source=local;Integrated Security=SSPI;'",
     "password=0x%x",

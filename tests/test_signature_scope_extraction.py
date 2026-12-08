@@ -74,7 +74,7 @@ class PublishedApplicationTests(unittest.TestCase):
             scope = detect_application_scope(exe, assessment, [], ".NET Core(Loader)")
             self.assertEqual("dotnet_published_application", scope["kind"])
             self.assertTrue(scope["skip_extraction"])
-            self.assertIn(dll, scope["roots"])
+            self.assertIn(dll.resolve(), [p.resolve() for p in scope["roots"]])
             self.assertEqual(6, len(scope["roots"]))
             write_application_scope(assessment, exe, scope)
             self.assertIn("6", (assessment / "application_scope.txt").read_text())
@@ -108,7 +108,7 @@ class PublishedApplicationTests(unittest.TestCase):
             secret.write_text("not part of the application")
             scope = detect_application_scope(exe, root / "results", [], "Native PE executable")
             self.assertEqual("unclassified_executable", scope["kind"])
-            self.assertEqual([exe], scope["roots"])
+            self.assertEqual([exe.resolve()], [p.resolve() for p in scope["roots"]])
             self.assertNotIn(secret, scope["roots"])
             self.assertEqual("WARN", installation_footprint_status({}, scope)[0])
 
@@ -145,7 +145,7 @@ class PublishedApplicationTests(unittest.TestCase):
                                              files, {"pe_rows": pe_rows}, scope)
             self.assertEqual("PASS", result["status"])
             self.assertEqual(2, ilspy.call_count)
-            self.assertTrue(any(str(dll) in call.args[0] for call in ilspy.call_args_list))
+            self.assertTrue(any(str(dll.resolve()) in call.args[0] for call in ilspy.call_args_list))
             self.assertFalse(result["coverage_gap"])
 
     def test_ilspy_failure_is_partial_static_coverage(self):

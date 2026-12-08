@@ -77,6 +77,8 @@ class RecentAssessments:
         """Remove only the recent-history reference, never assessment contents."""
         if not isinstance(path, str) or not path.strip() or len(path) > 2048:
             raise ValueError('Select a valid recent assessment entry.')
+        # Normalize short/long Windows path aliases exactly as remember() does.
+        path = str(Path(path).expanduser().resolve())
         # Removal is restricted to an already recorded path, even if missing on disk.
         with self.lock:
             data = self._read()
