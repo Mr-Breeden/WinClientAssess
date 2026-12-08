@@ -35,7 +35,7 @@ Before a full assessment:
 
 ## Installable applications
 
-Choose **installable** for MSI or installer EXE packages. WCA performs read-only static/package analysis, captures the baseline, then pauses so the tester can install the application using the approved procedure.
+Choose **installable** for MSI, installer EXE, MSIX, APPX, MSIXBUNDLE or APPXBUNDLE packages. MSIX/APPX packages are ZIP-based and can be extracted using WCA's built-in Python support; no 7-Zip dependency is required for those package types. MSIX manifest review reports declared identities, capabilities, dependencies, extensions and entry points. For bundles, nested application manifests require separate assessment. WCA performs read-only static/package analysis, captures the baseline, then pauses so the tester can install the application using the approved procedure. For a packaged MSIX, installation may require trusted signing certificates, compatible architecture and dependencies; use the Windows App Installer or Add-AppxPackage as appropriate. The WCA runtime review still depends on tester-controlled installation and exercise.
 
 ## Portable applications
 
