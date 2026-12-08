@@ -16,7 +16,7 @@ from utils.privacy import sanitize_report_text
 
 INSTALLER_FAMILIES = {
     "Windows Installer (MSI)", "WiX Burn", "Inno Setup", "NSIS",
-    "InstallShield", "Advanced Installer", "Squirrel",
+    "InstallShield", "Advanced Installer", "Squirrel", "MSIX / APPX package",
 }
 MAX_FILES = 4000
 MAX_BYTES = 3 * 1024 * 1024 * 1024
@@ -67,7 +67,7 @@ def detect_application_scope(
     technologies = set(technologies or ())
     target_type = str(target_type or "installable").lower()
     known_installer = target_type == "installable" and (
-        installer.suffix.lower() == ".msi" or bool(technologies & INSTALLER_FAMILIES)
+        installer.suffix.lower() in {".msi", ".msix", ".appx", ".msixbundle", ".appxbundle"} or bool(technologies & INSTALLER_FAMILIES)
     )
     sidecars = [
         installer.with_name(installer.stem + suffix)
