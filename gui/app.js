@@ -59,7 +59,28 @@ $('notificationHistoryClose').addEventListener('click',toggleNotificationHistory
 
 function value(id){return $(id).value.trim();}
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);if(cls)node.className=cls;return node;}
+// Serialize confirmed review writes for each assessment. Capture the payload at
+// click time; navigation may continue, but later reads cannot race a save.
+const reviewWriteQueues=new Map();
 async function request(route, options = {}) {
+ const body=options.body;
+ const isWrite=options.method==='POST'&&(route==='/api/manual-tests'||
+  (route==='/api/mutate'&&body?.action==='save_review'));
+ const assessment=body?.assessment||(!options.method?new URLSearchParams(route.split('?')[1]||'').get('assessment'):null);
+ const key=assessment?String(assessment).replaceAll('/','\\').toLowerCase():null;
+ if(isWrite&&key){
+  const captured={...options,body:{...body}};
+  const previous=reviewWriteQueues.get(key)||Promise.resolve();
+  const task=previous.catch(()=>{}).then(()=>requestDirect(route,captured));
+  reviewWriteQueues.set(key,task);
+  try{return await task;}finally{if(reviewWriteQueues.get(key)===task)reviewWriteQueues.delete(key);}
+ }
+ if(key&&!options.method&&reviewWriteQueues.has(key)){
+  await reviewWriteQueues.get(key).catch(()=>{});
+ }
+ return requestDirect(route,options);
+}
+async function requestDirect(route, options = {}) {
   const response = await fetch(route, {method: options.method || 'GET', headers:{'X-WCA-Token':token, ...(options.method ? {'Content-Type':'application/json'} : {})}, body: options.body?JSON.stringify(options.body):undefined, cache:'no-store'});
   const result = await response.json();
   if (!result.ok) {
@@ -1184,17 +1205,19 @@ async function loadInlineCandidate(candidate,card,container){
    hint.textContent='No changes to save.';return;
   }
   if(d.changed_evidence){hint.textContent='Evidence changed; refresh and revalidate this candidate before saving.';return;}
-  save.disabled=true;save.textContent='Saving…';
+  const assessment=state.assessment;
+  const submitted={disposition:status.value,notes:notes.value,client_notes:clientNotes.value};
+  save.disabled=true;save.textContent='Saving or queued…';
   try{
    const resp=await request('/api/mutate',{method:'POST',body:{action:'save_review',assessment:state.assessment,
-    candidate_id:d.id,fingerprint:d.fingerprint,disposition:status.value,notes:notes.value,
-    client_notes:clientNotes.value,confirmed:true}});
-   d.status=status.value;d.notes=notes.value;d.client_notes=clientNotes.value;updateUnsaved();
+    candidate_id:d.id,fingerprint:d.fingerprint,...submitted,confirmed:true}});
+   d.status=submitted.disposition;d.notes=submitted.notes;d.client_notes=submitted.client_notes;updateUnsaved();
+   if(assessment!==state.assessment)return;
    const chip=card.querySelector('.linked-wcr-status');if(chip)chip.textContent=d.status;
    card.open=true;
    // Refresh the verified queue projection without rebuilding open WCR cards.
    // Otherwise unsaved notes in sibling WCRs or the manual test would be lost.
-   state.review=(await backend('review')).data;
+   state.review=(await backend('review',assessment)).data;
    state.reviewLoadedAt=Date.now();state.reviewCache.clear();
    state.manual=(await request('/api/manual-tests?'+params({assessment:state.assessment}))).data;
    const latest=(state.manual.items||[]).find(x=>x.id===state.selectedManual?.id);
@@ -1210,7 +1233,8 @@ async function loadInlineCandidate(candidate,card,container){
     const header=$('manualRelated').querySelector('.linked-wcr-header .hint');
     if(header)header.textContent=`${count} pending · All related candidates are shown below. Each saves independently.`;
    }
-   renderTestingQueue();renderWorkspaceSummary();await refresh();
+   state.manualOverview={...state.manual,available:true};
+   renderTestingQueue();renderWorkspaceSummary();renderTestingProgress(state.manualOverview,state.review);
    hint.textContent=resp.message||'WCR decision saved.';
   }catch(e){hint.textContent='WCR save failed: '+e.message;notice(e,true);}
   finally{save.disabled=state.status?.framework_version!==bootstrap.version;save.textContent='Save WCR decision';}
@@ -2030,7 +2054,7 @@ $('manualSave').addEventListener('click',async()=>{
  if($('manualLinkedReview').querySelector('.linked-wcr-card[data-unsaved="true"]')){
   set('manualSaveHint','An associated WCR has unsaved changes. Save its decision first so those notes are not lost.');return;
  }
- $('manualSave').disabled=true;
+ $('manualSave').disabled=true;set('manualSaveHint','Saving or queued…');
  try{
   const r=await request('/api/manual-tests',{method:'POST',body:{confirmed:true,assessment:state.assessment,
    case_id:caseId,...submitted}});
@@ -2038,8 +2062,11 @@ $('manualSave').addEventListener('click',async()=>{
    // remain valid, and rebuilding while the tester clicks another case has
    // caused intermittent Testing Queue navigation failures on Windows.
    if(isCurrent())state.selectedManual={...state.selectedManual,...submitted};
-   await loadManualTests({restoreSelection:false});
-   await refresh();
+   if(assessment!==state.assessment)return;
+   state.manual=r.data;state.manualOverview={...r.data,available:true};
+   renderManualList();renderTestingQueue();renderWorkspaceSummary();renderQueueExcludedCases();
+   renderTestingProgress(state.manualOverview,state.review||{total:0,pending:0});
+   set('workflowCount',`${r.data.testing_queue?.resolved??0}/${r.data.testing_queue?.total??0} activities addressed · ${r.data.testing_queue?.remaining??0} remaining`);
   if(isCurrent()){
    const fresh=(state.manual?.items||[]).find(x=>x.id===caseId);
     const outstanding=(fresh?.related_candidates||[]).filter(c=>!['VALIDATED','INFORMATIONAL','NOT APPLICABLE'].includes(c.status)||c.changed_evidence).length;

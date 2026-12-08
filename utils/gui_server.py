@@ -103,7 +103,7 @@ def overview_snapshot(root: Path, service: BackendService) -> dict:
     manual = {'total': 0, 'resolved': 0, 'remaining': 0, 'available': False}
     if info.get('integrity', {}).get('status') == 'PASS' and info.get('status') == 'COMPLETED':
         try:
-            manual = {**read_manual_workflow(root), 'available': True}
+            manual = {**read_manual_workflow(root, verified=False), 'available': True}
             manual.pop('items', None)
         except (OSError, ValueError, KeyError, TypeError):
             pass

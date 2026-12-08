@@ -115,7 +115,7 @@ def _status(root: Path, current_version: str = '3.0.0-rc1') -> dict:
         if verification.get('status') == 'PASS' and data['status'] == 'COMPLETED':
             data['available_actions'].append('review')
             try:
-                export_readiness(root)
+                export_readiness(root, verified_integrity=verification)
             except (ValueError, OSError):
                 pass
             else:
