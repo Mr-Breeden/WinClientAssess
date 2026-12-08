@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
 jobs:
   regression:
     strategy:
@@ -33,6 +36,12 @@ jobs:
         with:
           name: regression-${{ matrix.os }}-${{ matrix.python }}
           path: ${{ runner.temp }}/pytest-results.xml
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: WCA-packages-${{ matrix.os }}-${{ matrix.python }}
+          path: ${{ runner.temp }}/wca-packages/
+          if-no-files-found: error
   baseline:
     runs-on: ubuntu-latest
     timeout-minutes: 20

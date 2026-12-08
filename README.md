@@ -1,6 +1,6 @@
 # WinClientAssess (WCA) — Windows Client Assessment
 
-**Version:** v3.0.0-rc1 (development release) · **Author:** Matthew B. · **Platform:** Windows 11 x64
+**Version:** v3.0.0-rc2 (development release) · **Author:** Matthew B. · **Platform:** Windows 11 x64
 
 WCA is a local Windows thick-client assessment framework for authorized MSI/EXE, MSIX/APPX and portable-application testing. It combines static package review, tester-controlled full installation/runtime observation, scoped filesystem and registry inspection, PE and component analysis, a browser-based Tester Workspace, evidence provenance, and sanitized Client Appendix exports. The web interface is served only on localhost with a session-token URL. WCA never installs or exploits the target for you. This RC introduces automated MSIX/APPX archive-integrity and declared-executable checks; these are package checks, not exploitability validation.
 
@@ -10,7 +10,7 @@ WCA is a local Windows thick-client assessment framework for authorized MSI/EXE,
 
 ## Getting started
 
-1. Extract the v3.0.0-rc1 development branch ZIP to a trusted folder on Windows 11. Do not run inside the ZIP. See [Windows environment setup](docs/windows-environment-setup.md) for Python, 7-Zip, optional Sysinternals and VM preparation.
+1. Extract the v3.0.0-rc2 development branch ZIP to a trusted folder on Windows 11. Do not run inside the ZIP. See [Windows environment setup](docs/windows-environment-setup.md) for Python, 7-Zip, optional Sysinternals and VM preparation.
 2. In Windows PowerShell from the extracted folder, run:
 
 ```powershell
@@ -27,7 +27,15 @@ python .\wca.py
 
 See [MSIX assessment quickstart](docs/msix-assessment.md), [Getting Started](docs/getting-started.md), [GUI Guide](docs/gui-guide.md), [Usage](docs/usage.md), [Methodology](docs/methodology.md), [Structured Secrets](docs/secrets-review.md), [Artifact Policy](docs/artifact-policy.md), and [Troubleshooting](docs/troubleshooting.md).
 
-## What's new in v3.0.0-rc1
+## What's new in v3.0.0-rc2
+
+- Context-aware secret indicator filtering for graphics/metadata diagnostics, placeholders, source declarations and integrated authentication. The original-value viewer reports NOT_REPRODUCED instead of displaying unrelated strings.
+- Sequential TC/WCR browser saves, reduced repeated assessment hashing, and targeted refreshes. Full pre/post-save integrity verification and rollback are retained.
+- DUMPBIN scopes are processed in internal batches; progress and cooperative cancellation preserve completed evidence. Large evidence ZIPs use a disk-backed spool.
+- Initial automated validation remains read-only package checks and existing tester-selected verification; this RC does not introduce automated exploitability validation.
+- RC1 assessments remain version-bound; create a new assessment to review with RC2.
+
+## MSIX functionality introduced in RC1
 
 - Accepts MSIX, APPX, MSIXBUNDLE, and APPXBUNDLE as installable assessment inputs via GUI and CLI.
 - Native Python package extraction and package manifest review of identity, capabilities, declared application executables, dependencies, and extensions.
@@ -51,7 +59,7 @@ The tool runs with elevated rights when required. Protect the local machine, pri
 
 ## Distribution
 
-v3.0.0-rc1 is a source-development branch, not a published tester release. Candidate package names are `WCA-v3.0.0-rc1.zip` and `WCA-v3.0.0-rc1-Tester.zip`. The v2.2.3 asset names below refer to the previous stable distribution.
+v3.0.0-rc2 is a source-development branch, not a published tester release. Candidate package names are `WCA-v3.0.0-rc2.zip` and `WCA-v3.0.0-rc2-Tester.zip`. The v2.2.3 asset names below refer to the previous stable distribution.
 
 
 - **`WCA-v2.2.3-Tester.zip`** — Windows-ready tester package, with application code, setup tools, operational documentation and optional PoC helpers; excludes regression tests and release-development checklists.
