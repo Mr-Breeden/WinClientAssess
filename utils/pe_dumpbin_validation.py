@@ -190,8 +190,8 @@ class PeDumpbinJobs:
         return self.inspect(ident, root)
 
     def package_stream(self, ident: str, root: Path):
-        """Build a spool-backed ZIP rather than holding a large archive in RAM."""
-        from tempfile import SpooledTemporaryFile
+        """Build a disk-backed ZIP rather than holding a large archive in RAM."""
+        from tempfile import TemporaryFile
         from zipfile import ZipFile, ZIP_DEFLATED
         job = self.inspect(ident, root)
         if job['state'] == 'RUNNING':
@@ -207,7 +207,7 @@ class PeDumpbinJobs:
         # Bound the file inventory to the recorded job scope, not one batch.
         if len(files) > max(int(job.get('total', 0)), len(job.get('rows', [])), 1) + 5:
             raise ValueError('DUMPBIN evidence contains unexpected files.')
-        buf = SpooledTemporaryFile(max_size=8*1024*1024, mode='w+b')
+        buf = TemporaryFile(mode='w+b')
         try:
             with ZipFile(buf, 'w', ZIP_DEFLATED, allowZip64=True) as z:
                 for item in sorted(files):
