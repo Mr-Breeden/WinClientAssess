@@ -86,3 +86,58 @@ def run_package_manifest(package: Path, assessment_dir: Path):
     return {"status": "WARN" if warnings else "PASS",
             "details": f"{manifest_count} manifest(s) reviewed; {len(warnings)} limitation(s)",
             "coverage_gap": bool(warnings)}
+
+import os
+import stat
+
+MAX_ENTRIES = 30000
+MAX_TOTAL_UNCOMPRESSED = 8 * 1024 * 1024 * 1024
+MAX_RATIO = 1000
+
+def extract_package(package: Path, destination: Path):
+    """Extract MSIX/APPX without following links or permitting ZIP-slip paths.
+
+    Bundles keep nested application archives as files for separate inspection.
+    """
+    written = 0
+    total = 0
+    with zipfile.ZipFile(package) as archive:
+        entries = archive.infolist()
+        if len(entries) > MAX_ENTRIES:
+            raise ValueError("Package contains too many archive entries")
+        dest = destination.resolve()
+        for info in entries:
+            name = info.filename.replace("\\", "/")
+            parts = name.split("/")
+            if (not name or name.startswith("/") or
+                any(part in ("", ".", "..") for part in parts if part != parts[-1]) or
+                any(part == ".." for part in parts) or
+                ":" in parts[0] or "\x00" in name):
+                raise ValueError("Unsafe archive entry path")
+            target = dest.joinpath(*[part for part in parts if part]).resolve()
+            if target != dest and dest not in target.parents:
+                raise ValueError("Archive path escapes extraction directory")
+            mode = (info.external_attr >> 16) & 0xFFFF
+            if stat.S_ISLNK(mode):
+                raise ValueError("Archive contains symbolic link")
+            total += info.file_size
+            if total > MAX_TOTAL_UNCOMPRESSED:
+                raise ValueError("Package exceeds maximum extraction size")
+            if info.file_size > 1024 * 1024 and info.file_size > max(info.compress_size, 1) * MAX_RATIO:
+                raise ValueError("Suspicious archive compression ratio")
+            if info.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(info) as src, target.open("wb") as out:
+                copied = 0
+                while True:
+                    chunk = src.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    copied += len(chunk)
+                    if copied > info.file_size:
+                        raise ValueError("Archive entry expanded past declared size")
+                    out.write(chunk)
+            written += 1
+    return {"returncode": 0, "stdout": f"Extracted {written} files ({total} bytes)", "stderr": ""}
