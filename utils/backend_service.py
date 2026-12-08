@@ -41,7 +41,7 @@ def envelope(ok: bool, code: str, message: str, data: dict | None = None,
             'data': data if data is not None else {}, 'errors': errors or []}
 
 
-def capabilities(version: str = '2.2.3') -> dict[str, Any]:
+def capabilities(version: str = '3.0.0-rc1') -> dict[str, Any]:
     return {
         'framework': 'WCA', 'version': version, 'api_schema': API_SCHEMA,
         'target_types': list(SUPPORTED_TARGETS), 'assessment_modes': list(SUPPORTED_MODES),
