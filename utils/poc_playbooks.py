@@ -188,7 +188,11 @@ def poc_resource_display(relative: str, *, console_paths: bool = False) -> str:
     if console_paths:
         return str(resolved)
     if os.name == "nt":
-        return sanitize_report_text(str(resolved))
+        sanitized = sanitize_report_text(str(resolved))
+        # Preserve useful profile-relative paths, but do not persist arbitrary
+        # build/workstation directories in portable guidance.
+        if sanitized.startswith("%USERPROFILE%\\"):
+            return sanitized
     return "WCA tool directory\\" + relative.replace("/", "\\")
 
 

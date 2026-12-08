@@ -1217,9 +1217,12 @@ async function loadInlineCandidate(candidate,card,container){
    card.open=true;
    // Refresh the verified queue projection without rebuilding open WCR cards.
    // Otherwise unsaved notes in sibling WCRs or the manual test would be lost.
-   state.review=(await backend('review',assessment)).data;
+   const reviewResult=await backend('review',assessment);
+   const manualResult=await request('/api/manual-tests?'+params({assessment}));
+   if(assessment!==state.assessment)return;
+   const previouslyPending=state.review?.pending;
+   state.review=reviewResult.data;state.manual=manualResult.data;
    state.reviewLoadedAt=Date.now();state.reviewCache.clear();
-   state.manual=(await request('/api/manual-tests?'+params({assessment:state.assessment}))).data;
    const latest=(state.manual.items||[]).find(x=>x.id===state.selectedManual?.id);
    if(latest){
     state.selectedManual={...state.selectedManual,related_candidates:latest.related_candidates};
@@ -1235,6 +1238,8 @@ async function loadInlineCandidate(candidate,card,container){
    }
    state.manualOverview={...state.manual,available:true};
    renderTestingQueue();renderWorkspaceSummary();renderTestingProgress(state.manualOverview,state.review);
+   // Appendix eligibility may change on the last pending WCR or when one is reopened.
+   if((previouslyPending===0)!==(state.review.pending===0))await refresh();
    hint.textContent=resp.message||'WCR decision saved.';
   }catch(e){hint.textContent='WCR save failed: '+e.message;notice(e,true);}
   finally{save.disabled=state.status?.framework_version!==bootstrap.version;save.textContent='Save WCR decision';}
@@ -1832,7 +1837,7 @@ $('peCopyPESecurity').addEventListener('click',()=>{
 // v2.2.3-p4: one-action, read-only DUMPBIN execution and interpretation.
 // Only the authenticated local Python backend can run the configured tool.
 let peAutoEvidenceFolder='',peAutoJobId='';
-const peRunningJobs=new Map();
+const peRunningJobs=new Map(),peFinishedJobs=new Map();
 function peAutoSetup(){
  const select=$('peAutoSingleTarget');select.replaceChildren();
  for(const row of peVerificationRows){
@@ -1846,6 +1851,8 @@ function peAutoSetup(){
      ? `${peVerificationRows.length} extracted PE entries loaded. The original installer PE (often PE-0001) is outside this extracted-payload batch. Choose the scope and run independent CFG metadata verification.`
      : 'No PE entries available from this assessment.');
  peAutoScopeChanged();
+ const finished=peFinishedJobs.get(state.assessment);
+ if(finished&&!peRunningJobs.has(state.assessment)){peAutoRender(finished);set('peAutoStatus',finished.error||`Finished: ${finished.done}/${finished.total} files.`);}
 }
 function peAutoScopeChanged(){
  $('peAutoSingleWrap').hidden=$('peAutoScope').value!=='single';
@@ -1910,7 +1917,7 @@ $('peAutoRun').addEventListener('click',async()=>{
    const status=await request('/api/pe-dumpbin/status?'+params({assessment,id:job.id}));
    job=status.job;
   }
-  peRunningJobs.delete(assessment);
+  peRunningJobs.delete(assessment);peFinishedJobs.set(assessment,job);
   if(state.assessment!==assessment||state.selectedManual?.id!==caseId)return;
   peAutoRender(job);
   if(job.state==='COMPLETED')set('peAutoStatus',`Finished: ${job.done}/${job.total} files. Review the table and independent evidence folder; findings are not created automatically.`);
