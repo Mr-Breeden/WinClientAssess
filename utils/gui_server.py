@@ -347,7 +347,7 @@ def _validated_job_inputs(payload: dict) -> tuple[Path, list[str], str]:
     primary = str(payload.get('primary_executable') or '').strip()
     if target_type not in ('installable', 'portable') or mode not in ('static', 'full'):
         raise ValueError('Unsupported target type or mode.')
-    if not target.exists() or (target_type == 'installable' and (not target.is_file() or target.suffix.lower() not in ('.msi', '.exe'))):
+    if not target.exists() or (target_type == 'installable' and (not target.is_file() or target.suffix.lower() not in ('.msi', '.exe', '.msix', '.appx', '.msixbundle', '.appxbundle'))):
         raise ValueError('Installer or target does not exist.')
     if target_type == 'portable' and not (target.is_dir() or (target.is_file() and target.suffix.lower() == '.exe')):
         raise ValueError('Portable target must be an EXE or an application directory.')
