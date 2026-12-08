@@ -24,18 +24,21 @@ class AnalysisQualityTests(unittest.TestCase):
             self.assertIn("certificate bundle", report)
             self.assertIn("no private-key marker", report)
 
-    def test_low_confidence_secret_ids_are_unique_and_do_not_warn(self):
+    def test_named_credential_candidates_are_unique_and_placeholders_are_suppressed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             script = root / "app.js"
-            script.write_text("password=testvalue\npassword=testvalue\n", encoding="utf-8")
+            script.write_text("password=SampleCredential123\npassword=OtherCredential456\npassword=changeme\n", encoding="utf-8")
             inventory = [{"path": str(script), "extension": ".js", "size_bytes": script.stat().st_size}]
             result = run_secrets_review([root], root, inventory)
             report = (root / "secrets_review.txt").read_text(encoding="utf-8")
-            self.assertEqual("PASS", result["status"])
+            self.assertEqual("WARN", result["status"])
             self.assertIn("SECRET-001", report)
             self.assertIn("SECRET-002", report)
-            self.assertEqual([], result["findings"])
+            self.assertNotIn("SECRET-003", report)
+            self.assertNotIn("SampleCredential123", report)
+            self.assertNotIn("OtherCredential456", report)
+            self.assertTrue(result["findings"])
 
     def test_failed_accesschk_output_is_not_successful_permission_evidence(self):
         rows = [{"PipeName": "target.pipe"}]

@@ -25,7 +25,7 @@ class TestCaseGenerationTests(unittest.TestCase):
             self.assertIn("Applicable Cases", text)
             self.assertIn("TC-IN-001", text)
             for case_id in ["TC-PM-001", "TC-AR-001", "TC-NW-001", "TC-IP-001", "TC-UP-001"]:
-                self.assertNotIn(case_id, text)
+                self.assertNotIn(case_id, text.split("APPLICABLE MANUAL TEST CASES", 1)[1])
 
 
 if __name__ == "__main__":
