@@ -25,7 +25,7 @@ TOP_LEVEL_FILES = {
     "requirements.txt", "requirements-dev.txt", "tool_paths.example.json", "wca.py",
 }
 TOP_LEVEL_DIRS = {"assets", "docs", "gui", "modules", "scripts", "tests", "utils"}
-BRAND_ASSETS = {"WinClientAssess-v2.2.0.png"}
+BRAND_ASSETS = {"WinClientAssess-v2.2.0.png", "WinClientAssess-Security-Dashboard.png"}
 LOCAL_CONFIG_FILES = {"tool_paths.json"}  # user machine paths; never packaged
 # Tester distribution omits developer-facing source control, unit tests and
 # packaging/validation tooling. All runtime and authorized PoC helpers remain.
@@ -40,10 +40,10 @@ CANONICAL_DOCS = {
     "client-appendix.md", "backend-service.md", "gui-guide.md",
     "guided-review.md", "guided-runtime.md", "getting-started.md", "installation.md",
     "attack-surface-coverage.md", "methodology.md", "optional-tools.md",
-    "outputs.md", "release-validation.md", "windows-environment-setup.md", "tester-dashboard.md",
-    "troubleshooting.md", "usage.md", "windows-validation.md",
+    "outputs.md", "msix-assessment.md", "optional-tool-setup.md", "secrets-review.md", "windows-environment-setup.md", "tester-dashboard.md",
+    "troubleshooting.md", "usage.md",
 }
-CANONICAL_SCRIPTS = {"package_release.py", "validate_windows.ps1"}
+CANONICAL_SCRIPTS = {"package_release.py", "validate_windows.ps1", "install_optional_tools.ps1"}
 DISALLOWED_PARTS = {"__pycache__", ".pytest_cache", ".venv", "build", "dist"}
 DISALLOWED_SUFFIXES = {".pyc", ".pyo"}
 
@@ -62,8 +62,7 @@ def audit_tree() -> list[str]:
         if path.name in DISALLOWED_PARTS or path.name == "__pycache__":
             continue
         if path.name.startswith(".") and path.name not in TOP_LEVEL_FILES:
-            if path.name == ".github":
-                issues.append(".github is not part of the distributed source package")
+            # Repository CI configuration is excluded by the package allowlist.
             continue
         if path.is_file() and path.name not in TOP_LEVEL_FILES and path.name not in LOCAL_CONFIG_FILES:
             issues.append(f"Unexpected top-level file: {path.name}")

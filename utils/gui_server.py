@@ -1033,7 +1033,7 @@ def build_handler(*, token: str, version: str, jobs: JobManager, port: int,
     return GUIHandler
 
 
-def make_server(port: int = 9001, *, version: str = '2.2.3', jobs: JobManager | None = None,
+def make_server(port: int = 9001, *, version: str = '3.0.0-rc1', jobs: JobManager | None = None,
                 token: str | None = None, catalog: RecentAssessments | None = None) -> ThreadingHTTPServer:
     if not 0 <= port <= 65535:
         raise ValueError('Invalid port.')
@@ -1055,7 +1055,7 @@ def make_server(port: int = 9001, *, version: str = '2.2.3', jobs: JobManager | 
     return server
 
 
-def serve_gui(port: int = 9001, version: str = '2.2.3'):
+def serve_gui(port: int = 9001, version: str = '3.0.0-rc1'):
     server = make_server(port=port, version=version)
     url = f'http://127.0.0.1:{server.server_port}/#session={server.wca_token}'
     print(f'WCA v{version} private GUI session URL: {url}')

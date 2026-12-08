@@ -160,7 +160,7 @@ def _require_administrator(args, operation: str) -> None:
 def parse_args():
     parser = argparse.ArgumentParser(description="Assess installable or portable Windows thick clients.")
     parser.add_argument("-t", "--target", help="Path to installer, portable executable, or portable application directory")
-    parser.add_argument("-i", "--installer", help="Backward-compatible alias for an installable .msi or .exe target")
+    parser.add_argument("-i", "--installer", help="Backward-compatible alias for an installable MSI, EXE, MSIX, APPX or bundle target")
     parser.add_argument("--target-type", type=str.lower, choices=["installable", "portable"],
                         help="Assessment target type")
     parser.add_argument("--primary-executable", metavar="EXE",
@@ -759,6 +759,8 @@ def main():
     WEB_CONTROL = WebWorkerControl.from_environment()
     if args.gui_preselected_options and WEB_CONTROL is None:
         raise SystemExit("Preselected GUI options require an authenticated local GUI worker.")
+    if args.backend_format != "json" and not args.backend_action:
+        raise SystemExit("--backend-format requires --backend-action")
     # Explicit command-line assessment flags keep their established automation semantics.
     # A bare invocation uses the loopback browser; --cli bypasses the web server.
     explicit_cli_operation = any((args.backend_action, args.target, args.installer,
@@ -780,8 +782,6 @@ def main():
         from utils.gui_server import serve_gui
         serve_gui(port=args.port, version=VERSION)
         return
-    if args.backend_format != "json" and not args.backend_action:
-        raise SystemExit("--backend-format requires --backend-action")
     if args.backend_action:
         if args.backend_action != "capabilities" and not args.backend_assessment:
             response = BackendService(version=VERSION).execute(args.backend_action)
