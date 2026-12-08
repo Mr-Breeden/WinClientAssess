@@ -120,10 +120,7 @@ def test_early_gui_preflight_precedes_server_start(monkeypatch):
     monkeypatch.setattr(wca, '_is_admin', lambda: False)
     monkeypatch.setattr(wca, 'launch_elevated', lambda: None)
     monkeypatch.setattr(server, 'serve_gui', lambda **_: pytest.fail('GUI should not start unelevated'))
-    args = SimpleNamespace(gui=True, backend_action=None, target=None, installer=None,
-                           status=None, review=None, guided_runtime=None, resume=None,
-                           client_appendix=None, regenerate_reports=None,
-                           gui_preselected_options=False, port=9001, wca_elevation_attempted=False)
+    args = _parsed_args(monkeypatch, ['--gui', '--port', '9001'])
     monkeypatch.setattr(wca, 'parse_args', lambda: args)
     with pytest.raises(SystemExit) as e:
         wca.main()
@@ -138,36 +135,37 @@ def test_gui_launches_without_reprompt_if_admin(monkeypatch):
     monkeypatch.setattr(wca, '_is_admin', lambda: True)
     start = []
     monkeypatch.setattr(server, 'serve_gui', lambda **kwargs: start.append(kwargs))
-    args = SimpleNamespace(gui=True, backend_action=None, target=None, installer=None,
-                           status=None, review=None, guided_runtime=None, resume=None,
-                           client_appendix=None, regenerate_reports=None,
-                           gui_preselected_options=False, port=9002, wca_elevation_attempted=False)
+    args = _parsed_args(monkeypatch, ['--gui', '--port', '9002'])
     monkeypatch.setattr(wca, 'parse_args', lambda: args)
     wca.main()
-    assert start == [{'port':9002, 'version': '2.2.1'}]
+    assert start == [{'port':9002, 'version': wca.VERSION}]
 
 
 def test_help_and_version_run_without_privilege_checks(tmp_path):
     import sys
+    from wca import VERSION
     root = Path(__file__).resolve().parents[1]
     for arg in ('--version', '--help'):
         process = subprocess.run([sys.executable,str(root/'wca.py'),arg],cwd=root,capture_output=True,text=True,timeout=20)
-        assert process.returncode == 0 and (('2.2.1' in process.stdout) if arg=='--version' else ('--gui' in process.stdout))
+        assert process.returncode == 0 and ((VERSION in process.stdout) if arg=='--version' else ('--gui' in process.stdout))
 
 
-def _cli_args(mode):
-    return SimpleNamespace(gui=False, backend_action=None, backend_format='json',
-                           gui_preselected_options=False, wca_elevation_attempted=False,
-                           mode=mode, guided_runtime=None, client_appendix=None,
-                           review=None, status=None, verify_assessment=None,
-                           regenerate_reports=None, resume=None)
+def _parsed_args(monkeypatch, argv):
+    import sys
+    import wca
+    monkeypatch.setattr(sys, 'argv', ['wca.py', *argv])
+    return wca.parse_args()
+
+
+def _cli_args(monkeypatch, mode):
+    return _parsed_args(monkeypatch, ['--cli', '--mode', mode])
 
 
 def test_explicit_full_mode_requests_elevation_before_input_collection(monkeypatch):
     import wca
     import utils.web_worker as worker
     monkeypatch.setattr(worker.WebWorkerControl, 'from_environment', lambda: None)
-    args = _cli_args('full')
+    args = _cli_args(monkeypatch, 'full')
     monkeypatch.setattr(wca, 'parse_args', lambda: args)
     monkeypatch.setattr(wca, '_interactive_entry', lambda args: args)
     monkeypatch.setattr(wca, '_windows_host', lambda: True)
@@ -184,7 +182,7 @@ def test_static_cli_input_collection_does_not_request_elevation(monkeypatch):
     import wca
     import utils.web_worker as worker
     monkeypatch.setattr(worker.WebWorkerControl, 'from_environment', lambda: None)
-    args = _cli_args('static')
+    args = _cli_args(monkeypatch, 'static')
     monkeypatch.setattr(wca, 'parse_args', lambda: args)
     monkeypatch.setattr(wca, '_interactive_entry', lambda args: args)
     monkeypatch.setattr(wca, 'banner', lambda: None)

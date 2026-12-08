@@ -127,6 +127,7 @@ def test_local_tool_paths_configuration_is_allowed_but_never_released(monkeypatc
     (tmp_path / 'scripts' / 'poc').mkdir()
     (tmp_path / 'scripts' / 'package_release.py').write_text('fixture', encoding='utf-8')
     (tmp_path / 'scripts' / 'validate_windows.ps1').write_text('fixture', encoding='utf-8')
+    (tmp_path / 'scripts' / 'install_optional_tools.ps1').write_text('fixture', encoding='utf-8')
     (tmp_path / 'tool_paths.json').write_text('{"custom_tool_path":"PRIVATE"}', encoding='utf-8')
     monkeypatch.setattr(packager, 'ROOT', tmp_path)
     assert packager.audit_tree() == []
