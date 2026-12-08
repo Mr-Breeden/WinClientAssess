@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import zipfile
+import stat
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -17,6 +18,8 @@ def _local(tag):
 def inspect_manifest(xml_bytes):
     if len(xml_bytes) > 8 * 1024 * 1024:
         raise ValueError("Package manifest exceeds 8 MiB inspection limit")
+    if b"<!doctype" in xml_bytes.lower().replace(b"\x00", b"") or b"<!entity" in xml_bytes.lower().replace(b"\x00", b""):
+        raise ValueError("Manifest contains unsupported XML DTD/entity declarations")
     root = ET.fromstring(xml_bytes)
     result = {"identity": {}, "capabilities": [], "applications": [],
               "dependencies": [], "extensions": []}
@@ -24,7 +27,7 @@ def inspect_manifest(xml_bytes):
         tag = _local(node.tag)
         if tag == "Identity" and not result["identity"]:
             result["identity"] = dict(node.attrib)
-        elif tag == "Capability":
+        elif tag in ("Capability", "DeviceCapability", "CustomCapability"):
             result["capabilities"].append(node.attrib.get("Name", "Unknown"))
         elif tag == "Application":
             result["applications"].append(dict(node.attrib))
@@ -44,6 +47,7 @@ def run_package_manifest(package: Path, assessment_dir: Path):
     manifest_count = 0
     try:
         with zipfile.ZipFile(package) as z:
+            validate_archive_entries(z)
             names = {n.lower(): n for n in z.namelist()}
             manifest_names = [names[k] for k in ("appxmanifest.xml", "appxbundlemanifest.xml")
                               if k in names]
@@ -107,12 +111,41 @@ def run_package_manifest(package: Path, assessment_dir: Path):
             "details": f"{manifest_count} manifest(s) reviewed; {len(warnings)} limitation(s)",
             "coverage_gap": bool(warnings)}
 
-import os
-import stat
-
 MAX_ENTRIES = 30000
 MAX_TOTAL_UNCOMPRESSED = 8 * 1024 * 1024 * 1024
 MAX_RATIO = 1000
+
+def validate_archive_entries(archive):
+    """Preflight archive entries before CRC checking or writing files."""
+    entries = archive.infolist()
+    if len(entries) > MAX_ENTRIES:
+        raise ValueError("Package contains too many archive entries")
+    total = 0
+    seen = set()
+    reserved = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"} | {
+        f"{prefix}{n}" for prefix in ("COM", "LPT") for n in "123456789¹²³"}
+    for info in entries:
+        name = info.filename.replace("\\", "/")
+        parts = name.rstrip("/").split("/")
+        if not name or name.startswith("/") or any(
+            p in ("", ".", "..") or p.endswith((".", " "))
+            or any(ord(c) < 32 or c in '<>:"|?*' for c in p)
+            or p.split(".", 1)[0].upper() in reserved for p in parts
+        ):
+            raise ValueError("Unsafe archive entry path")
+        canonical = "/".join(parts).casefold()
+        if canonical in seen:
+            raise ValueError("Duplicate case-insensitive package member path")
+        seen.add(canonical)
+        if stat.S_ISLNK((info.external_attr >> 16) & 0xFFFF):
+            raise ValueError("Archive contains symbolic link")
+        total += info.file_size
+        if total > MAX_TOTAL_UNCOMPRESSED:
+            raise ValueError("Package exceeds maximum extraction size")
+        if info.file_size > 1024 * 1024 and info.file_size > max(info.compress_size, 1) * MAX_RATIO:
+            raise ValueError("Suspicious archive compression ratio")
+    return entries
+
 
 def extract_package(package: Path, destination: Path):
     """Extract MSIX/APPX without following links or permitting ZIP-slip paths.
@@ -123,9 +156,7 @@ def extract_package(package: Path, destination: Path):
     total = 0
     seen_paths = set()
     with zipfile.ZipFile(package) as archive:
-        entries = archive.infolist()
-        if len(entries) > MAX_ENTRIES:
-            raise ValueError("Package contains too many archive entries")
+        entries = validate_archive_entries(archive)
         dest = destination.resolve()
         for info in entries:
             name = info.filename.replace("\\", "/")
@@ -152,7 +183,7 @@ def extract_package(package: Path, destination: Path):
                 target.mkdir(parents=True, exist_ok=True)
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            with archive.open(info) as src, target.open("wb") as out:
+            with archive.open(info) as src, target.open("xb") as out:
                 copied = 0
                 while True:
                     chunk = src.read(1024 * 1024)

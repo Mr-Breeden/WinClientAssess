@@ -73,5 +73,27 @@ class PackageAssessmentTests(unittest.TestCase):
             self.assertIn("child manifests require separate assessment",
                           (root / "package_manifest.txt").read_text())
 
+    def test_windows_alias_and_duplicate_member_rejected_before_extract(self):
+        for names in (["good.txt", "NUL.txt"], ["File.dll", "file.dll"], ["bad. /payload"], ["folder/file:stream"]):
+            with self.subTest(names=names), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                pkg = root / "bad.msix"
+                dest = root / "out"
+                dest.mkdir()
+                with zipfile.ZipFile(pkg, "w") as z:
+                    for name in names:
+                        z.writestr(name, b"data")
+                with self.assertRaises(ValueError):
+                    extract_package(pkg, dest)
+                self.assertEqual(list(dest.iterdir()), [])
+
+    def test_manifest_dtd_is_rejected(self):
+        with self.assertRaises(ValueError):
+            inspect_manifest(b'<!DOCTYPE Package [<!ENTITY x "bad">]><Package>&x;</Package>')
+
+    def test_manifest_device_and_custom_capabilities(self):
+        data = inspect_manifest(b'<Package><Capabilities><DeviceCapability Name="webcam"/><CustomCapability Name="example"/></Capabilities></Package>')
+        self.assertEqual(data["capabilities"], ["webcam", "example"])
+
 if __name__ == "__main__":
     unittest.main()

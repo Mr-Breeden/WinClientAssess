@@ -2,6 +2,7 @@ from __future__ import annotations
 from utils.assessment_layout import artifact_path, generated_directory_path
 
 import os
+import zipfile
 import shutil
 from pathlib import Path
 
@@ -112,7 +113,8 @@ def run_installer_extract(installer: Path, assessment_dir: Path, tools, defer_re
         try:
             result = extract_package(installer, extract_dir)
             return success("Python zipfile (MSIX/APPX)", result)
-        except (OSError, ValueError, RuntimeError, __import__("zipfile").BadZipFile) as exc:
+        except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
+            shutil.rmtree(extract_dir, ignore_errors=True)
             notes.append(f"MSIX/APPX extraction error: {type(exc).__name__}: {exc}")
             _write_report(assessment_dir, "MSIX/APPX extraction failed",
                           {"returncode": 1, "stderr": notes[-1]}, extract_dir, installer, notes)
