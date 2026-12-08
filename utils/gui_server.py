@@ -1,4 +1,4 @@
-"""WCA v2.2.3 loopback-only GUI adapter.
+"""WCA v3.0.0-rc1 loopback-only GUI adapter.
 
 No new collectors. Mutations are delegated to the v1.9.6-derived BackendService
 or to private Python workers, where tester checkpoints are acknowledged in the browser.
@@ -397,7 +397,7 @@ def _validated_job_inputs(payload: dict) -> tuple[Path, list[str], str]:
 
 class JobManager:
     """One CLI worker per assessment; never launches a target or PoC itself."""
-    def __init__(self, version: str = '2.2.3', catalog: RecentAssessments | None = None):
+    def __init__(self, version: str = '3.0.0-rc1', catalog: RecentAssessments | None = None):
         self.catalog = catalog or RecentAssessments()
         self.version = version
         self.jobs: dict[str, dict] = {}
