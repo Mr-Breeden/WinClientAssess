@@ -30,7 +30,7 @@ def test_native_only_runtime_does_not_advertise_nonexistent_managed_source(tmp_p
     root.mkdir()
     _runtime_files(root, 0)
     generate_test_cases(root, 'full', '.msi', {'procmon':True})
-    text = artifact_path(root, 'test_cases.txt').read_text(encoding='utf8')
+    text = artifact_path(root, 'test_cases.txt').read_text(encoding='utf8').split('APPLICABLE MANUAL TEST CASES', 1)[1]
     assert 'TC-AR-001' not in text
     assert 'Review dotnet_source_review.txt' not in text
     assert 'Correlate relevant source locations' not in text
@@ -42,7 +42,7 @@ def test_observed_managed_runtime_without_source_has_safe_alternative(tmp_path):
     root.mkdir()
     _runtime_files(root, 1)
     generate_test_cases(root, 'full', '.msi', {'procmon':True})
-    text = artifact_path(root, 'test_cases.txt').read_text(encoding='utf8')
+    text = artifact_path(root, 'test_cases.txt').read_text(encoding='utf8').split('APPLICABLE MANUAL TEST CASES', 1)[1]
     assert 'TC-AR-001' in text
     assert 'Managed Runtime Classification (Source Unavailable)' in text
     assert 'No dotnet_source_review.txt was generated.' in text
@@ -51,11 +51,11 @@ def test_observed_managed_runtime_without_source_has_safe_alternative(tmp_path):
     assert 'TC-AR-001' in _applicable_test_links(root, 'Advanced .NET / Native Runtime Review')
     _runtime_files(root, 1, with_source=True)
     generate_test_cases(root, 'full', '.msi', {'procmon':True})
-    text = artifact_path(root, 'test_cases.txt').read_text(encoding='utf8')
+    text = artifact_path(root, 'test_cases.txt').read_text(encoding='utf8').split('APPLICABLE MANUAL TEST CASES', 1)[1]
     assert 'Managed Runtime Classification and Source Correlation' in text
     assert 'Review dotnet_source_review.txt' in text
     generate_test_cases(root, 'static', '.msi', {'procmon':True})
-    assert 'TC-AR-001' not in artifact_path(root, 'test_cases.txt').read_text(encoding='utf8')
+    assert 'TC-AR-001' not in artifact_path(root, 'test_cases.txt').read_text(encoding='utf8').split('APPLICABLE MANUAL TEST CASES', 1)[1]
 
 
 def test_multiline_note_is_persisted_escaped_and_integrity_safe(tmp_path):

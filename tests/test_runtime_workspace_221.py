@@ -26,7 +26,7 @@ def test_runtime_step_is_first_conditional_workspace_tab():
 def test_workspace_runtime_entrypoint_is_tester_initiated_and_not_assessment_mutation():
     js = (ROOT / 'gui/app.js').read_text(encoding='utf-8')
     assert "$('workspaceRuntimeStart').addEventListener('click',()=>{" in js
-    assert "startJob('runtime',{assessment:state.assessment});" in js
+    assert "startJob('runtime',{assessment:state.assessment,workflow_label:$('workspaceRuntimeWorkflowLabel').value});" in js
     assert "localStorage.setItem(runtimeSkipKey(),'yes');" in js
     assert "localStorage.removeItem(runtimeSkipKey());" in js
     assert "function preferredWorkspacePane()" in js

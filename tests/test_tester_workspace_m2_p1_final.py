@@ -35,6 +35,6 @@ def test_client_appendix_explains_withheld_primary_evidence_without_exposing_nam
     html = _appendix_html(base, items, ['network_surface_review.txt'],
                          {'network_surface_review.txt': 'Sanitized evidence'})
     assert 'href="evidence/network_surface_review.txt"' in html
-    assert 'Detailed supporting evidence is not included in this sanitized appendix' in html
+    assert 'Sensitive or non-approved supporting evidence was withheld from this sanitized appendix' in html
     assert 'private_sensitive_payload.txt' not in html
     assert 'Withheld report' in html
