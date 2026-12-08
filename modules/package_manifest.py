@@ -121,6 +121,7 @@ def extract_package(package: Path, destination: Path):
     """
     written = 0
     total = 0
+    seen_paths = set()
     with zipfile.ZipFile(package) as archive:
         entries = archive.infolist()
         if len(entries) > MAX_ENTRIES:
@@ -128,12 +129,14 @@ def extract_package(package: Path, destination: Path):
         dest = destination.resolve()
         for info in entries:
             name = info.filename.replace("\\", "/")
-            parts = name.split("/")
+            parts = name.rstrip("/").split("/")
             if (not name or name.startswith("/") or
-                any(part in ("", ".", "..") for part in parts if part != parts[-1]) or
-                any(part == ".." for part in parts) or
-                ":" in parts[0] or "\x00" in name):
+                any(part in ("", ".", "..") or ":" in part or "\\x00" in part for part in parts)):
                 raise ValueError("Unsafe archive entry path")
+            canonical = "/".join(parts).casefold()
+            if canonical in seen_paths:
+                raise ValueError("Duplicate case-insensitive package member path")
+            seen_paths.add(canonical)
             target = dest.joinpath(*[part for part in parts if part]).resolve()
             if target != dest and dest not in target.parents:
                 raise ValueError("Archive path escapes extraction directory")
