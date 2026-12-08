@@ -1832,6 +1832,7 @@ $('peCopyPESecurity').addEventListener('click',()=>{
 // v2.2.3-p4: one-action, read-only DUMPBIN execution and interpretation.
 // Only the authenticated local Python backend can run the configured tool.
 let peAutoEvidenceFolder='',peAutoJobId='';
+const peRunningJobs=new Map();
 function peAutoSetup(){
  const select=$('peAutoSingleTarget');select.replaceChildren();
  for(const row of peVerificationRows){
@@ -1839,7 +1840,8 @@ function peAutoSetup(){
   const base=row.path.split('\\').pop();
   const option=el('option',`${row.id} · ${base}`);option.value=row.id;select.appendChild(option);
  }
- $('peAutoRun').disabled=!peVerificationRows.length;
+ $('peAutoRun').disabled=!peVerificationRows.length||peRunningJobs.has(state.assessment);
+ $('peAutoStop').disabled=!peRunningJobs.has(state.assessment);
  set('peAutoStatus',peVerificationRows.length
      ? `${peVerificationRows.length} extracted PE entries loaded. The original installer PE (often PE-0001) is outside this extracted-payload batch. Choose the scope and run independent CFG metadata verification.`
      : 'No PE entries available from this assessment.');
@@ -1880,8 +1882,15 @@ $('peAutoDownload').addEventListener('click',async()=>{
  finally{btn.disabled=false;}
 });
 $('peAutoCopyFolder').addEventListener('click',()=>{if(peAutoEvidenceFolder)peCopy(peAutoEvidenceFolder);});
+$('peAutoStop').addEventListener('click',async()=>{
+ const assessment=state.assessment,id=peRunningJobs.get(assessment);
+ if(!id)return;
+ $('peAutoStop').disabled=true;
+ try{await request('/api/pe-dumpbin/cancel',{method:'POST',body:{assessment,id,confirmed:true}});set('peAutoStatus','Stopping after the current PE file…');}
+ catch(e){set('peAutoStatus','Could not stop verification: '+e.message);$('peAutoStop').disabled=false;}
+});
 $('peAutoRun').addEventListener('click',async()=>{
- if(!state.assessment||!peVerificationRows.length)return;
+ if(!state.assessment||!peVerificationRows.length||peRunningJobs.has(state.assessment))return;
  const assessment=state.assessment,caseId=state.selectedManual?.id;
  const scope=$('peAutoScope').value,id=$('peAutoSingleTarget').value;
  $('peAutoRun').disabled=true;$('peAutoResults').hidden=true;peAutoEvidenceFolder='';peAutoJobId='';$('peAutoDownload').disabled=true;
@@ -1890,19 +1899,24 @@ $('peAutoRun').addEventListener('click',async()=>{
   const started=await request('/api/pe-dumpbin/start',{method:'POST',body:{
    assessment,scope,pe_id:id,confirmed:true}});
   let job=started.job;
-  for(let i=0;i<1500&&job.state==='RUNNING';i++){
-   if(state.assessment!==assessment||state.selectedManual?.id!==caseId)return;
-   set('peAutoStatus',`DUMPBIN verification: ${job.done}/${job.total} files processed…`);
+  peRunningJobs.set(assessment,job.id);
+  if(state.assessment===assessment)$('peAutoStop').disabled=false;
+  while(job.state==='RUNNING'){
+   if(state.assessment===assessment&&state.selectedManual?.id===caseId){
+    const batch=Math.min(job.batch_total||1,Math.floor(job.done/(job.batch_size||150))+1);
+    set('peAutoStatus',`${job.cancel_requested?'Stopping · ':''}DUMPBIN: ${job.done}/${job.total} files · batch ${batch}/${job.batch_total||1}`);
+   }
    await new Promise(resolve=>setTimeout(resolve,1200));
    const status=await request('/api/pe-dumpbin/status?'+params({assessment,id:job.id}));
    job=status.job;
   }
+  peRunningJobs.delete(assessment);
   if(state.assessment!==assessment||state.selectedManual?.id!==caseId)return;
   peAutoRender(job);
   if(job.state==='COMPLETED')set('peAutoStatus',`Finished: ${job.done}/${job.total} files. Review the table and independent evidence folder; findings are not created automatically.`);
   else set('peAutoStatus',job.error||'Verification was interrupted or could not complete.');
  }catch(err){if(state.assessment===assessment)set('peAutoStatus','Could not run DUMPBIN: '+err.message);}
- finally{if(state.assessment===assessment)$('peAutoRun').disabled=!peVerificationRows.length;}
+ finally{if(state.assessment===assessment){$('peAutoRun').disabled=!peVerificationRows.length||peRunningJobs.has(assessment);$('peAutoStop').disabled=!peRunningJobs.has(assessment);}}
 });
 
 // p14: conditional, evidence-grounded service-path review; no generic root ACL probes.

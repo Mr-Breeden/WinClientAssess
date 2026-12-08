@@ -16,7 +16,9 @@ import time
 
 from utils import tool_detection
 
-MAX_SELECTED = 150
+BATCH_SIZE = 150
+# Retain the compatibility constant for external imports; it is not a run cap.
+MAX_SELECTED = BATCH_SIZE
 MAX_RAW_OUTPUT = 2_000_000
 TIMEOUT_PER_FILE = 35
 
@@ -130,8 +132,6 @@ def selected_pe_rows(rows: list[dict], mode: str, identifier: str = '') -> list[
         valid = [r for r in valid if r['id'] == identifier]
     if not valid:
         raise ValueError('No applicable analyzed PE entries for the selected scope.')
-    if len(valid) > MAX_SELECTED:
-        raise ValueError(f'Selection exceeds the {MAX_SELECTED}-file per-run limit; choose flagged or a single file.')
     return valid
 
 
@@ -155,12 +155,17 @@ class PeDumpbinJobs:
                 if job['assessment'] == str(root) and job['state'] == 'RUNNING':
                     raise ValueError('A PE/DUMPBIN verification is already running for this assessment.')
             if len(self.jobs) >= 30:
-                self.jobs = dict(list(self.jobs.items())[-15:])
+                # Never evict a running job to make room for a new one.
+                finished = [k for k, v in self.jobs.items() if v['state'] != 'RUNNING']
+                for key in finished[:-15]:
+                    self.jobs.pop(key, None)
             ident = secrets.token_hex(12)
             folder = parent / ('Run-' + time.strftime('%Y%m%d-%H%M%S') + '-' + ident[:6])
             folder.mkdir(mode=0o700)
             job = {'id': ident, 'assessment': str(root), 'state': 'RUNNING',
                    'done': 0, 'total': len(selected), 'rows': [], 'folder': str(folder),
+                   'batch_size': BATCH_SIZE, 'batch_total': (len(selected)+BATCH_SIZE-1)//BATCH_SIZE,
+                   'cancel_requested': False,
                    'summary': '', 'error': ''}
             self.jobs[ident] = job
         thread = threading.Thread(target=self._process, args=(ident, dumpbin, selected, folder), daemon=True)
@@ -174,9 +179,19 @@ class PeDumpbinJobs:
                 raise ValueError('PE verification job not found for the selected assessment.')
             return {key: value for key, value in job.items() if key != 'assessment'} | {'rows': [dict(r) for r in job['rows']]}
 
-    def package(self, ident: str, root: Path) -> tuple[bytes, str]:
-        """Zip tester-invoked evidence using WCA's own readable job folder."""
-        from io import BytesIO
+    def cancel(self, ident: str, root: Path) -> dict:
+        """Stop after the current bounded, read-only invocation; preserve results."""
+        with self.mutex:
+            job = self.jobs.get(str(ident))
+            if not job or job['assessment'] != str(root):
+                raise ValueError('PE verification job not found for the selected assessment.')
+            if job['state'] == 'RUNNING':
+                job['cancel_requested'] = True
+        return self.inspect(ident, root)
+
+    def package_stream(self, ident: str, root: Path):
+        """Build a spool-backed ZIP rather than holding a large archive in RAM."""
+        from tempfile import SpooledTemporaryFile
         from zipfile import ZipFile, ZIP_DEFLATED
         job = self.inspect(ident, root)
         if job['state'] == 'RUNNING':
@@ -189,29 +204,56 @@ class PeDumpbinJobs:
         raw = [f for f in files if f.name.endswith('_dump.txt')]
         if not raw:
             raise ValueError('No raw DUMPBIN output files exist; an empty ZIP will not be generated.')
-        if len(files) > MAX_SELECTED + 5 or sum(f.stat().st_size for f in files) > 120_000_000:
-            raise ValueError('DUMPBIN evidence exceeds safe packaging bounds.')
-        buf = BytesIO()
-        with ZipFile(buf, 'w', ZIP_DEFLATED) as z:
-            for item in sorted(files):
-                z.write(item, item.name)
-        return buf.getvalue(), f'{root.name}-TC-PE-001-DUMPBIN.zip'
+        # Bound the file inventory to the recorded job scope, not one batch.
+        if len(files) > max(int(job.get('total', 0)), len(job.get('rows', [])), 1) + 5:
+            raise ValueError('DUMPBIN evidence contains unexpected files.')
+        buf = SpooledTemporaryFile(max_size=8*1024*1024, mode='w+b')
+        try:
+            with ZipFile(buf, 'w', ZIP_DEFLATED, allowZip64=True) as z:
+                for item in sorted(files):
+                    z.write(item, item.name)
+            size = buf.tell()
+            buf.seek(0)
+            return buf, size, f'{root.name}-TC-PE-001-DUMPBIN.zip'
+        except BaseException:
+            buf.close()
+            raise
+
+    def package(self, ident: str, root: Path) -> tuple[bytes, str]:
+        stream, _size, name = self.package_stream(ident, root)
+        with stream:
+            return stream.read(), name
 
     def _process(self, ident: str, dumpbin: Path, rows: list[dict], directory: Path) -> None:
         try:
             results = []
-            for row in rows:
-                result = _run_one(dumpbin, row, directory)
-                results.append(result)
-                with self.mutex:
-                    job = self.jobs[ident]
-                    job['rows'] = list(results)
-                    job['done'] = len(results)
+            stopped = False
+            for offset in range(0, len(rows), BATCH_SIZE):
+                for row in rows[offset:offset+BATCH_SIZE]:
+                    with self.mutex:
+                        stopped = self.jobs[ident]['cancel_requested']
+                    if stopped:
+                        break
+                    try:
+                        result = _run_one(dumpbin, row, directory)
+                    except (OSError, ValueError) as exc:
+                        result = {'id': row['id'], 'name': Path(row['path']).name,
+                                  'guard': None, 'instrumented': None, 'fid': None,
+                                  'raw_file': '', 'result': 'INCONCLUSIVE',
+                                  'reason': 'Individual PE check failed: ' + type(exc).__name__}
+                    results.append(result)
+                    with self.mutex:
+                        job = self.jobs[ident]
+                        job['rows'].append(result)
+                        job['done'] = len(results)
+                if stopped:
+                    break
             title = ['WCA TC-PE-001 — INDEPENDENT DUMPBIN CFG METADATA VALIDATION',
                      'Tester-invoked read-only checks; no original assessment artifact modified.',
                      'All paths and raw outputs are local engagement evidence, NOT sanitized client deliverables.',
                      'VERIFIED_METADATA proves all three PE metadata markers, not runtime mitigation efficacy.',
-                     'REVIEW_REQUIRED is not a confirmed vulnerability. Missing FID may be context-dependent.', '']
+                     'REVIEW_REQUIRED is not a confirmed vulnerability. Missing FID may be context-dependent.',
+                     f'Processed: {len(results)}/{len(rows)}. Cancelled: {stopped}.', '']
             for row in results:
                 def state(x):
                     return 'PRESENT' if x is True else 'ABSENT' if x is False else 'UNKNOWN'
@@ -228,9 +270,9 @@ class PeDumpbinJobs:
             raw_count = sum(bool(row.get('raw_file')) for row in results)
             with self.mutex:
                 self.jobs[ident].update(
-                    state='COMPLETED' if raw_count else 'INCOMPLETE',
+                    state='CANCELLED' if stopped else ('COMPLETED' if raw_count else 'INCOMPLETE'),
                     summary=str(summary),
-                    error='' if raw_count else 'No raw DUMPBIN files were created; inspect the summary and Tool Readiness before exporting.'
+                    error=('Stopped by tester; completed results retained.' if stopped else ('' if raw_count else 'No raw DUMPBIN files were created; inspect the summary and Tool Readiness before exporting.'))
                 )
         except Exception as exc:
             with self.mutex:

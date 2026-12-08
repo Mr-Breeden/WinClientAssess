@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -635,8 +636,11 @@ def build_handler(*, token: str, version: str, jobs: JobManager, port: int,
                     'Confirm the selected executable path, then retry.')
         elif route == '/api/pe-dumpbin/start' and ('dumpbin' in value or 'selection' in value or 'pe entries' in value):
             code, message, guidance = ('PE_VERIFICATION_NOT_READY',
-                'DUMPBIN verification could not start with this PE selection.',
-                'Check that DUMPBIN is FOUND in Tool Readiness, PE file paths still exist, and the selection is 50 files or fewer.')
+                ('DUMPBIN is not ready. Check Tool Readiness.' if 'not ready' in value else
+                 'A DUMPBIN verification is already running for this assessment.' if 'already running' in value else
+                 'No eligible analyzed PE files are available for this selection.' if 'no applicable' in value else
+                 'DUMPBIN verification could not start with this PE selection.'),
+                'Check Tool Readiness for DUMPBIN, valid PE paths and whether the selected scope contains eligible files. Large selections are processed automatically.')
         elif 'already active' in value:
             code, message, guidance = ('ASSESSMENT_BUSY', 'Another operation is active for this assessment.',
                                        'Open the Assessment Worker to inspect its progress.')
@@ -839,14 +843,15 @@ def build_handler(*, token: str, version: str, jobs: JobManager, port: int,
                     return
                 if route == '/api/pe-dumpbin/download':
                     root = safe_assessment_root(query.get('assessment'))
-                    archive, filename = PE_DUMPBIN_JOBS.package(query.get('id', ''), root)
-                    self.send_response(200)
-                    self.send_header('Content-Type', 'application/zip')
-                    self.send_header('Content-Disposition', 'attachment; filename="' + filename + '"')
-                    self.send_header('Cache-Control', 'no-store')
-                    self.send_header('Content-Length', str(len(archive)))
-                    self.end_headers()
-                    self.wfile.write(archive)
+                    archive, size, filename = PE_DUMPBIN_JOBS.package_stream(query.get('id', ''), root)
+                    with archive:
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/zip')
+                        self.send_header('Content-Disposition', 'attachment; filename="' + filename + '"')
+                        self.send_header('Cache-Control', 'no-store')
+                        self.send_header('Content-Length', str(size))
+                        self.end_headers()
+                        shutil.copyfileobj(archive, self.wfile, length=1024*1024)
                     return
                 if route == '/api/pe-dumpbin/status':
                     root = safe_assessment_root(query.get('assessment'))
@@ -950,6 +955,12 @@ def build_handler(*, token: str, version: str, jobs: JobManager, port: int,
                     # An authorized tester selection displays the original locally.
                     # All responses are no-store; never log or persist original values.
                     self._json({'ok': True, 'data': indicator_context(root, payload['indicator'], reveal=True)})
+                    return
+                if route == '/api/pe-dumpbin/cancel':
+                    if payload.get('confirmed') is not True:
+                        raise ValueError('Explicit tester action required to stop DUMPBIN.')
+                    root = safe_assessment_root(payload.get('assessment'))
+                    self._json({'ok': True, 'job': PE_DUMPBIN_JOBS.cancel(payload.get('id', ''), root)})
                     return
                 if route == '/api/pe-dumpbin/start':
                     if payload.get('confirmed') is not True:

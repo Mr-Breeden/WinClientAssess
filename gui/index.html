@@ -59,8 +59,8 @@
 <div hidden="" id="peAutoSingleWrap"><label for="peAutoSingleTarget">Selected PE file</label><select id="peAutoSingleTarget"></select></div>
 </div>
 <h3>Step 2 · Run DUMPBIN and analyze CFG</h3>
-<p class="hint">WCA invokes the configured <code>dumpbin.exe /headers /loadconfig</code> once per file and explains <code>Guard</code>, <code>CF instrumented</code>, and <code>FID table present</code>. A separate evidence folder and summary are created automatically alongside your assessment; no original report is changed.</p>
-<button class="button primary" disabled="" id="peAutoRun" type="button">Run DUMPBIN and Analyze CFG</button>
+<p class="hint">WCA invokes the configured <code>dumpbin.exe /headers /loadconfig</code> once per file and explains <code>Guard</code>, <code>CF instrumented</code>, and <code>FID table present</code>. Large selections are processed automatically in batches. Stop verification finishes the current file and retains completed results. A separate evidence folder and summary are created alongside your assessment; no original report is changed.</p>
+<button class="button primary" disabled="" id="peAutoRun" type="button">Run DUMPBIN and Analyze CFG</button><button class="button outline" id="peAutoStop" type="button" disabled>Stop verification</button>
 <p aria-live="polite" class="hint" id="peAutoStatus" role="status">Open a verified assessment to enable this action.</p>
 <div hidden="" id="peAutoResults">
 <h3>Step 3 · Review results</h3>
