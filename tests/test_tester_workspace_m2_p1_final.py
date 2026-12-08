@@ -33,8 +33,13 @@ def test_client_appendix_explains_withheld_primary_evidence_without_exposing_nam
          'status': 'VALIDATED', 'artifacts': ['private_sensitive_payload.txt']},
     ]
     html = _appendix_html(base, items, ['network_surface_review.txt'],
-                         {'network_surface_review.txt': 'Sanitized evidence'})
+                         {'network_surface_review.txt': 'Sanitized evidence'},
+                         available_reports={'network_surface_review.txt', 'private_sensitive_payload.txt'})
     assert 'href="evidence/network_surface_review.txt"' in html
     assert 'Sensitive or non-approved supporting evidence was withheld from this sanitized appendix' in html
     assert 'private_sensitive_payload.txt' not in html
     assert 'Withheld report' in html
+    unavailable = _appendix_html(base, items, ['network_surface_review.txt'],
+                                 {'network_surface_review.txt': 'Sanitized evidence'})
+    assert 'Evidence Unavailable' in unavailable
+    assert 'private_sensitive_payload.txt' not in unavailable

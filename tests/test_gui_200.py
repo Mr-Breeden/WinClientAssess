@@ -184,7 +184,8 @@ def test_packaging_and_html_security_contract():
     assert "| Out-String).Trim()" in script
     from wca import VERSION
     import re
-    assert "WCA " + re.escape(VERSION) in script
+    checks = re.findall(r"\$version\s+-notmatch\s+'([^']+)'", script)
+    assert any(re.fullmatch(pattern, "WCA " + VERSION) for pattern in checks)
 
 
 def test_python_cli_preserves_no_gui_file_dialogs_flag():
