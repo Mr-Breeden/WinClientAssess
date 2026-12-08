@@ -16,6 +16,8 @@ SIGNATURES = [
 
 
 def _signature_detect(path: Path, prefix_data=None):
+    if path.suffix.lower() in {".msix", ".appx", ".msixbundle", ".appxbundle"}:
+        return ["MSIX / APPX package"]
     if path.suffix.lower() == ".msi":
         return ["Windows Installer (MSI)"]
     if prefix_data is not None:
