@@ -34,7 +34,8 @@ class FinalP18P3Tests(unittest.TestCase):
 
     def test_current_docs_are_not_historical_test_instructions(self):
         readme = (ROOT / 'README.md').read_text(encoding='utf-8')
-        self.assertIn('**Version:** v2.2.3', readme)
+        from wca import VERSION
+        self.assertIn('**Version:** v' + VERSION, readme)
         self.assertIn('`--cli`', readme)
         self.assertFalse((ROOT / 'docs/p15-field-testing.md').exists())
         self.assertFalse((ROOT / 'docs/v2.2.3-validation.md').exists())
