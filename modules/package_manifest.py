@@ -52,12 +52,32 @@ def run_package_manifest(package: Path, assessment_dir: Path):
                                   if n.lower().endswith("/appxbundlemanifest.xml")]
             if not manifest_names:
                 raise ValueError("No recognized root package manifest; package may be malformed")
+            if package.suffix.lower() not in BUNDLES:
+                corrupted = z.testzip()
+                if corrupted is None:
+                    lines += ["", "AUTOMATED PACKAGE VALIDATION", "-" * 104,
+                              "PASS - ZIP member CRC checks completed; this does not validate the package signature."]
+                else:
+                    warnings.append("Package archive CRC failed for member: " + corrupted)
+                    lines += ["", "AUTOMATED PACKAGE VALIDATION", "-" * 104,
+                              "FAIL - ZIP member integrity check did not pass."]
             for name in manifest_names:
                 info = z.getinfo(name)
                 if info.file_size > 8 * 1024 * 1024:
                     raise ValueError("Package manifest exceeds inspection limit")
                 data = inspect_manifest(z.read(name))
                 manifest_count += 1
+                if package.suffix.lower() not in BUNDLES:
+                    members = {p.lower().replace("\\", "/") for p in z.namelist()}
+                    entry_points = [a.get("Executable", "").strip().replace("\\", "/")
+                                    for a in data["applications"] if a.get("Executable")]
+                    for executable in entry_points:
+                        present = executable.lower() in members
+                        lines.append(("PASS" if present else "REVIEW") +
+                                     " - Declared executable " + executable +
+                                     (" exists in package" if present else " missing from package inventory"))
+                        if not present:
+                            warnings.append("Declared application executable was not found in package: " + executable)
                 lines += ["", "MANIFEST", "-" * 104, kv("Manifest", name)]
                 for key, value in sorted(data["identity"].items()):
                     lines.append(kv("Identity " + key, value))
