@@ -21,7 +21,8 @@ def test_all_related_wcr_cards_have_independent_editors():
     assert '.linked-wcr-card' in css and '.manual-completion-heading' in css
     assert 'data-unsaved' in js and 'updateUnsaved()' in js
     assert 'An associated WCR has unsaved changes.' in js
-    assert 'state.review=(await backend(' in js
+    assert "const reviewResult=await backend('review',assessment)" in js
+    assert 'state.review=reviewResult.data' in js
     assert 'state.selectedManual={...state.selectedManual,related_candidates:latest.related_candidates}' in js
 
 def test_evidence_guidance_is_not_a_second_checklist():

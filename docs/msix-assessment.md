@@ -1,4 +1,4 @@
-# MSIX / APPX assessment quickstart (v3.0.0-rc2)
+# MSIX / APPX assessment quickstart (v3.0.0-rc3)
 
 This is a development release candidate. Preserve v2.2.3 for regular production assessments until validated on your Windows assessment snapshot.
 

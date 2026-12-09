@@ -4,7 +4,7 @@ import importlib
 
 def test_current_branding_constants_and_version():
     wca = importlib.import_module("wca")
-    assert wca.VERSION == "3.0.0-rc2"
+    assert wca.VERSION == "3.0.0-rc3"
     assert wca.PRODUCT_SHORT == "WCA"
     assert wca.PRODUCT_NAME == "Windows Client Assessment"
     assert wca.AUTHOR == "Matthew B."
@@ -17,7 +17,7 @@ def test_primary_launcher_and_package_metadata():
     assert not Path("winclientassess.py").exists()
     text = Path("pyproject.toml").read_text(encoding="utf-8")
     assert 'name = "wca"' in text
-    assert 'version = "3.0.0rc2"' in text
+    assert 'version = "3.0.0rc3"' in text
     assert '{ name = "Matthew B." }' in text
     assert 'wca = "wca:main"' in text
     assert 'py-modules = ["wca"]' in text

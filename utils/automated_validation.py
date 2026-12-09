@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import struct
+from xml.etree.ElementTree import ParseError
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -245,7 +246,7 @@ def run(root, case_id, token, selected):
                 outcome = _secrets(root)
             else:
                 outcome = _live(row)
-        except (OSError, ValueError, KeyError, RuntimeError, struct.error) as exc:
+        except (OSError, ValueError, KeyError, RuntimeError, struct.error, ParseError) as exc:
             outcome = _result('INCONCLUSIVE', 'Check did not complete: ' + type(exc).__name__)
         results.append({'id': identifier, 'title': row['title'], 'source': row['source'], **outcome})
     # Do not re-seal evidence or silently accept a changed assessment mid-run.

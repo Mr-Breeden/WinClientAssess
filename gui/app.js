@@ -1404,6 +1404,13 @@ async function editManual(item,isCurrent=()=>true){
   if(item.id==='TC-SV-001')loadUnquotedServiceCallout(item.id,detailSerial);
   if(item.id==='TC-CF-001')loadSecretIndicatorPanel(item.id,detailSerial);
  loadManualChecks(item.id,detailSerial);
+ // RC3: one optional validation panel within the relevant procedure, not a
+ // second queue. No checks execute on navigation.
+ const validationStep=guidance.querySelector('.tc-procedure-step .tc-step-actions')||guidance;
+ if(['TC-IN-001','TC-PE-001','TC-CF-001'].includes(item.id)||
+    (state.status?.mode==='full'&&['TC-LS-001','TC-FS-001','TC-PB-001','TC-DL-001','TC-AR-003','TC-UP-003','TC-SV-001','TC-TS-001','TC-RG-001','TC-NW-001','TC-IP-001','TC-IP-002'].includes(item.id))){
+  validationStep.appendChild(buildAutomatedValidation(item.id,assessment));
+ }
  if(item.id==='TC-PE-001'){
   const area=guidance.querySelector('.tc-procedure-steps');
   const step=area?.querySelectorAll('.tc-procedure-step')[2];
@@ -2302,4 +2309,70 @@ function addP18GuidanceExamples(host,caseId){
  }
  details.appendChild(el('p',example.interpret));
  host.appendChild(details);
+}
+
+
+// Initial Automated Validation Engine: explicit selection, evidence-backed
+// bounded read-only checks; retain result in this browser session until reload.
+const automatedRuns=new Map();
+function buildAutomatedValidation(caseId,assessment){
+ const key=assessment+'\n'+caseId;
+ const panel=el('details',undefined,'review-guide-section');
+ panel.appendChild(el('summary','Automated Validation (initial engine)'));
+ panel.appendChild(el('p','Optional independent checks. Select up to six per run. Results do not change TC/WCR status. Live checks use the WCA account and are not proof of effective standard-user access.','hint'));
+ const choices=el('div'),message=el('p','Open this section to prepare eligible checks.','hint');
+ message.setAttribute('role','status');
+ const refresh=el('button','Load available checks','button outline');refresh.type='button';
+ const run=el('button','Run selected validation checks','button primary');run.type='button';run.disabled=true;
+ const output=el('div');
+ let plan=null,running=false;
+ const current=()=>state.assessment===assessment&&state.selectedManual?.id===caseId&&panel.isConnected;
+ const render=result=>{
+  output.replaceChildren();
+  if(!result)return;
+  output.appendChild(el('p',result.integrity_unchanged?'Integrity unchanged at completion.':'Assessment changed: rerun required.','hint'));
+  output.appendChild(makeTable(['Check','Result','Interpretation'],result.results.map(x=>[x.title,x.status,x.detail])));
+  const text=['WCA INITIAL AUTOMATED VALIDATION',caseId,'Started UTC: '+result.started,'Finished UTC: '+result.finished,
+   'Manifest digest: '+result.manifest_sha256,'Integrity unchanged: '+result.integrity_unchanged,
+   'No TC or WCR decision changed. Metadata and local observations are not vulnerability confirmation.','',
+   ...result.results.flatMap(x=>[x.id+' | '+x.title,x.status+' | '+x.detail,'Source: '+x.source,x.evidence||'',''])].join('\n');
+  const evidence=el('details');evidence.appendChild(el('summary','View validation evidence'));evidence.appendChild(el('pre',text,'manual-report-content'));output.appendChild(evidence);
+  const download=el('button','Download validation evidence (.txt)','button outline');download.type='button';
+  download.addEventListener('click',()=>{
+   const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+   const a=document.createElement('a');a.href=url;a.download=caseId+'-Automated-Validation.txt';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  });output.appendChild(download);
+ };
+ const load=async()=>{
+  refresh.disabled=true;run.disabled=true;choices.replaceChildren();message.textContent='Preparing integrity-verified checks…';
+  try{
+   plan=(await request('/api/automated-validation?'+params({assessment,case_id:caseId}))).data;
+   if(!current())return;
+   for(const check of plan.checks){
+    const label=el('label'),input=document.createElement('input');
+    input.type='checkbox';input.value=check.id;
+    input.addEventListener('change',()=>{run.disabled=running||choices.querySelectorAll('input:checked').length===0||choices.querySelectorAll('input:checked').length>plan.max_selected;});
+    label.appendChild(input);label.appendChild(document.createTextNode(' '+check.title+' ('+check.kind+')'));
+    const line=el('div');line.appendChild(label);choices.appendChild(line);
+   }
+   message.textContent=plan.checks.length?plan.notice:'No eligible automated checks; continue the manual procedure.';
+  }catch(e){if(current())message.textContent='Validation plan unavailable: '+e.message;}
+  finally{refresh.disabled=false;}
+ };
+ refresh.addEventListener('click',load);
+ run.addEventListener('click',async()=>{
+  const selected=[...choices.querySelectorAll('input:checked')].map(x=>x.value);
+  if(running||!plan||!selected.length||selected.length>plan.max_selected)return;
+  running=true;run.disabled=true;refresh.disabled=true;
+  message.textContent='Running selected checks. Navigation is allowed; changing the assessment may invalidate the run.';
+  try{
+   const result=(await request('/api/automated-validation/run',{method:'POST',body:{assessment,case_id:caseId,token:plan.token,selected,confirmed:true}})).data;
+   automatedRuns.set(key,result);
+   if(current()){render(result);message.textContent='Validation completed. Review the results and download evidence if needed.';}
+  }catch(e){if(current())message.textContent='Validation unavailable: '+e.message;}
+  finally{running=false;refresh.disabled=false;run.disabled=false;}
+ });
+ panel.appendChild(message);panel.appendChild(refresh);panel.appendChild(choices);panel.appendChild(run);panel.appendChild(output);
+ panel.addEventListener('toggle',()=>{if(panel.open&&!plan&&!refresh.disabled)load();});
+ render(automatedRuns.get(key));return panel;
 }
