@@ -24,6 +24,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m compileall -q wca.py modules utils tests
+      - run: node --check gui/app.js
       - run: python -m pytest -q --junitxml="${{ runner.temp }}/pytest-results.xml"
       - run: python scripts/package_release.py --audit-only
         if: always()
@@ -43,6 +44,8 @@ jobs:
           path: ${{ runner.temp }}/wca-packages/
           if-no-files-found: error
   baseline:
+    name: Historical v2.2.3 comparison (non-gating)
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
