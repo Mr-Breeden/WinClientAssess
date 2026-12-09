@@ -25,7 +25,7 @@ python .\wca.py
 6. In **Tester Workspace → unified Testing Queue**, inspect case-specific evidence and linked WCR candidates, perform applicable manual checks, and save their independent decisions. Reviewer notes remain optional. Interpretation examples appear beside the relevant procedure steps.
 7. Verify assessment integrity; then export and inspect the sanitized **Client Appendix**. WCA candidates and mitigation observations are not automatically validated vulnerabilities.
 
-See [MSIX assessment quickstart](docs/msix-assessment.md), [Getting Started](docs/getting-started.md), [GUI Guide](docs/gui-guide.md), [Usage](docs/usage.md), [Methodology](docs/methodology.md), [Structured Secrets](docs/secrets-review.md), [Artifact Policy](docs/artifact-policy.md), and [Troubleshooting](docs/troubleshooting.md).
+See [Automated Validation](docs/automated-validation.md), [MSIX assessment quickstart](docs/msix-assessment.md), [Getting Started](docs/getting-started.md), [GUI Guide](docs/gui-guide.md), [Usage](docs/usage.md), [Methodology](docs/methodology.md), [Structured Secrets](docs/secrets-review.md), [Artifact Policy](docs/artifact-policy.md), and [Troubleshooting](docs/troubleshooting.md).
 
 ## What's new in v3.0.0-rc3
 
@@ -39,7 +39,7 @@ See [MSIX assessment quickstart](docs/msix-assessment.md), [Getting Started](doc
 - Context-aware secret indicator filtering for graphics/metadata diagnostics, placeholders, source declarations and integrated authentication. The original-value viewer reports NOT_REPRODUCED instead of displaying unrelated strings.
 - Sequential TC/WCR browser saves, reduced repeated assessment hashing, and targeted refreshes. Full pre/post-save integrity verification and rollback are retained.
 - DUMPBIN scopes are processed in internal batches; progress and cooperative cancellation preserve completed evidence. Large evidence ZIPs use a disk-backed spool.
-- Initial automated validation remains read-only package checks and existing tester-selected verification; this RC does not introduce automated exploitability validation.
+- RC2 retained read-only package checks and existing tester-selected verification. RC3 adds the initial engine described above; automated exploitability confirmation remains unimplemented.
 - RC1 assessments remain version-bound; create a new assessment to review with RC2.
 
 ## MSIX functionality introduced in RC1

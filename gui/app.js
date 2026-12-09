@@ -1406,7 +1406,9 @@ async function editManual(item,isCurrent=()=>true){
  loadManualChecks(item.id,detailSerial);
  // RC3: one optional validation panel within the relevant procedure, not a
  // second queue. No checks execute on navigation.
- const validationStep=guidance.querySelector('.tc-procedure-step .tc-step-actions')||guidance;
+ const validationSteps=guidance.querySelectorAll('.tc-procedure-step');
+ const validationIndex={'TC-IN-001':0,'TC-PE-001':2,'TC-CF-001':3,'TC-IP-002':2,'TC-FS-001':2,'TC-RG-001':3,'TC-LS-001':4};
+ const validationStep=validationSteps[validationIndex[item.id]??0]?.querySelector('.tc-step-actions')||guidance.querySelector('.tc-procedure-step .tc-step-actions')||guidance;
  if(['TC-IN-001','TC-PE-001','TC-CF-001'].includes(item.id)||
     (state.status?.mode==='full'&&['TC-LS-001','TC-FS-001','TC-PB-001','TC-DL-001','TC-AR-003','TC-UP-003','TC-SV-001','TC-TS-001','TC-RG-001','TC-NW-001','TC-IP-001','TC-IP-002'].includes(item.id))){
   validationStep.appendChild(buildAutomatedValidation(item.id,assessment));
@@ -2314,7 +2316,7 @@ function addP18GuidanceExamples(host,caseId){
 
 // Initial Automated Validation Engine: explicit selection, evidence-backed
 // bounded read-only checks; retain result in this browser session until reload.
-const automatedRuns=new Map();
+const automatedRuns=new Map(),automatedActive=new Set();
 function buildAutomatedValidation(caseId,assessment){
  const key=assessment+'\n'+caseId;
  const panel=el('details',undefined,'review-guide-section');
@@ -2325,7 +2327,7 @@ function buildAutomatedValidation(caseId,assessment){
  const refresh=el('button','Load available checks','button outline');refresh.type='button';
  const run=el('button','Run selected validation checks','button primary');run.type='button';run.disabled=true;
  const output=el('div');
- let plan=null,running=false;
+ let plan=null,running=automatedActive.has(assessment);
  const current=()=>state.assessment===assessment&&state.selectedManual?.id===caseId&&panel.isConnected;
  const render=result=>{
   output.replaceChildren();
@@ -2344,6 +2346,8 @@ function buildAutomatedValidation(caseId,assessment){
   });output.appendChild(download);
  };
  const load=async()=>{
+  if(automatedActive.has(assessment)){message.textContent='A validation is active for this assessment. Reopen this panel when it finishes.';return;}
+  running=false;
   refresh.disabled=true;run.disabled=true;choices.replaceChildren();message.textContent='Preparing integrity-verified checks…';
   try{
    plan=(await request('/api/automated-validation?'+params({assessment,case_id:caseId}))).data;
@@ -2362,15 +2366,15 @@ function buildAutomatedValidation(caseId,assessment){
  refresh.addEventListener('click',load);
  run.addEventListener('click',async()=>{
   const selected=[...choices.querySelectorAll('input:checked')].map(x=>x.value);
-  if(running||!plan||!selected.length||selected.length>plan.max_selected)return;
-  running=true;run.disabled=true;refresh.disabled=true;
+  if(running||automatedActive.has(assessment)||!plan||!selected.length||selected.length>plan.max_selected)return;
+  automatedActive.add(assessment);running=true;run.disabled=true;refresh.disabled=true;
   message.textContent='Running selected checks. Navigation is allowed; changing the assessment may invalidate the run.';
   try{
    const result=(await request('/api/automated-validation/run',{method:'POST',body:{assessment,case_id:caseId,token:plan.token,selected,confirmed:true}})).data;
    automatedRuns.set(key,result);
    if(current()){render(result);message.textContent='Validation completed. Review the results and download evidence if needed.';}
   }catch(e){if(current())message.textContent='Validation unavailable: '+e.message;}
-  finally{running=false;refresh.disabled=false;run.disabled=false;}
+  finally{automatedActive.delete(assessment);running=false;refresh.disabled=false;run.disabled=choices.querySelectorAll('input:checked').length===0||choices.querySelectorAll('input:checked').length>plan.max_selected;}
  });
  panel.appendChild(message);panel.appendChild(refresh);panel.appendChild(choices);panel.appendChild(run);panel.appendChild(output);
  panel.addEventListener('toggle',()=>{if(panel.open&&!plan&&!refresh.disabled)load();});

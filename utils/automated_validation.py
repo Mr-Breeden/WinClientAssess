@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import struct
+import threading
 from xml.etree.ElementTree import ParseError
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -18,6 +19,9 @@ from utils.assessment_state import AssessmentState
 from utils.manual_test_workflow import _cases
 from utils.privacy import sanitize_report_text
 from utils import test_case_checks as checks
+
+_active_lock = threading.Lock()
+_active = set()
 
 MAX_SELECTED = 6
 MAX_PE = 2000
@@ -217,13 +221,28 @@ def _live(row):
     # Existing collector output may contain private command lines. Display only
     # the interpretation; the existing per-target manual action exposes raw
     # local output when explicitly requested. Never persist it in this summary.
-    return _result(mapping.get(result['status'], 'INCONCLUSIVE'),
+    status = mapping.get(result['status'], 'INCONCLUSIVE')
+    if status == 'OBSERVED' and not str(result.get('output') or '').strip():
+        status = 'INCONCLUSIVE'
+    return _result(status,
                    str(result.get('interpretation') or 'No security conclusion established.'),
                    'Local read-only collector status: ' + result['status'])
 
 
 def run(root, case_id, token, selected):
     root = Path(root).resolve()
+    with _active_lock:
+        if root in _active:
+            raise ValueError('Automated validation already active for this assessment.')
+        _active.add(root)
+    try:
+        return _run(root, case_id, token, selected)
+    finally:
+        with _active_lock:
+            _active.discard(root)
+
+
+def _run(root, case_id, token, selected):
     if not isinstance(selected, list) or not 1 <= len(selected) <= MAX_SELECTED or any(not isinstance(x, str) for x in selected) or len(set(selected)) != len(selected):
         raise ValueError('Select one to six distinct validation checks.')
     manifest, case = _context(root, case_id)

@@ -108,3 +108,15 @@ def test_changed_during_validation_is_inconclusive(tmp_path,monkeypatch):
     assert not result['integrity_unchanged']
     assert result['results'][0]['status']=='INCONCLUSIVE'
     assert result['results'][0]['evidence']==''
+
+def test_overlapping_validation_is_rejected(tmp_path,monkeypatch):
+    root=fixture(tmp_path)
+    p=plan(root,'TC-PE-001')
+    original=av._pe
+    def overlapping(root,manifest):
+        with pytest.raises(ValueError,match='already active'):
+            run(root,'TC-PE-001',p['token'],['PE'])
+        return original(root,manifest)
+    monkeypatch.setattr(av,'_pe',overlapping)
+    assert run(root,'TC-PE-001',p['token'],['PE'])['integrity_unchanged']
+    assert not av._active
