@@ -85,6 +85,16 @@ UPDATES = {
         "Review updater_endpoint_candidates.txt and updater_runtime_activity.txt; validate server authentication, transport and package authenticity using approved tools.",
         "Evaluate applicable rollback/version policy using authorized builds and documented recovery behavior. Record each objective independently; an unobserved update workflow remains untested."]),
 }
+MERGED_PURPOSES = {
+    "TC-DL-001": ("Review missing DLL search locations and actual loaded modules for unintended lower-trust control over code trusted by the application.",
+                  "An untrusted actor can influence code loaded by a more trusted application process."),
+    "TC-NW-001": ("Map network exposure and assess authorization at application-owned localhost services and other relevant interfaces.",
+                  "Unintended network exposure or missing service authorization allows unauthorized access to sensitive operations."),
+    "TC-IP-001": ("Review named pipes and other applicable IPC permissions, caller identity and authorization across local trust boundaries.",
+                  "A lower-trust caller can access data or perform privileged operations through an IPC interface."),
+    "TC-UP-001": ("Review update execution trust, package authenticity, staging permissions, endpoint and transport security, and rollback policy.",
+                  "Untrusted content or a lower-trust actor can influence privileged updates or bypass the intended update trust policy."),
+}
 def consolidated_cases():
     result=[]
     for case in TEST_CASES:
@@ -94,5 +104,7 @@ def consolidated_cases():
         copy=dict(case)
         if identifier in UPDATES:
             copy["title"], copy["how"]=UPDATES[identifier]
+        if identifier in MERGED_PURPOSES:
+            copy["procedure"], copy["vulnerable"] = MERGED_PURPOSES[identifier]
         result.append(copy)
     return result

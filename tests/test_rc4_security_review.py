@@ -119,3 +119,29 @@ def test_review_fingerprint_changes(tmp_path):
     a=_cases(tmp_path)[0]["fingerprint"]
     path.write_text("CASE TC-FS-001\nReview points: 2\nEND CASE\n")
     assert _cases(tmp_path)[0]["fingerprint"]!=a
+
+
+def test_consolidated_objectives_require_independent_outcomes(tmp_path):
+    import pytest
+    from tests.test_tester_workflow_220 import fixture
+    from utils.assessment_integrity import create_manifest, verify_assessment
+    from utils.manual_test_workflow import read_manual_detail, save_manual_decision
+    from wca import VERSION, METHODOLOGY_VERSION, ARTIFACT_CATALOG_VERSION
+    root = fixture(tmp_path)
+    path = root / "reports/test_cases.txt"
+    path.write_text("Catalog: RC4 CONSOLIDATED\n[ ] TC-DL-001 - DLL and Module Trust\nProcedure:\nReview module trust.\n", encoding="utf-8")
+    create_manifest(root, framework_version=VERSION, methodology_version=METHODOLOGY_VERSION, catalog_version=ARTIFACT_CATALOG_VERSION)
+    item = read_manual_detail(root, "TC-DL-001")
+    assert len(item["objectives"]) == 2
+    kwargs = dict(case_id=item["id"], fingerprint=item["fingerprint"], status="COMPLETED")
+    with pytest.raises(ValueError, match="each consolidated security objective"):
+        save_manual_decision(root, **kwargs)
+    with pytest.raises(ValueError, match="Unsupported security objective"):
+        save_manual_decision(root, **kwargs, objective_statuses={"unknown": "COMPLETED"})
+    before = path.read_bytes()
+    outcomes = dict(zip(item["objectives"], ["COMPLETED", "NOT APPLICABLE"]))
+    saved = save_manual_decision(root, **kwargs, objective_statuses=outcomes)
+    assert saved["resolved"] == 1
+    assert read_manual_detail(root, item["id"])["objective_statuses"] == outcomes
+    assert path.read_bytes() == before
+    assert verify_assessment(root)["status"] == "PASS"

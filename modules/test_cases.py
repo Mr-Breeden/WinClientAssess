@@ -188,7 +188,7 @@ def generate_test_cases(assessment_dir: Path, mode="static", installer_suffix=""
             f"Risk: {case['risk']}",
             "",
             "Procedure:",
-            f"  {case['procedure'] if not consolidated else case.get('look_for', case['procedure'])}",
+            f"  {case['procedure']}",
             "",
             "How to Perform:",
         ]

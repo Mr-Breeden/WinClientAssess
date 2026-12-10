@@ -1328,8 +1328,10 @@ async function editManual(item,isCurrent=()=>true){
  const intro=el('div',undefined,'tc-workflow-intro');
  intro.appendChild(el('strong','Understand → Inspect evidence → Test → Interpret → Complete'));
  const purpose=el('div',undefined,'tc-security-purpose');
- purpose.appendChild(el('strong','Why this test matters'));
+ purpose.appendChild(el('strong','What are we testing?'));
  purpose.appendChild(el('p',item.guidance?.['Procedure']||'Assess the relevant application trust boundary.'));
+ purpose.appendChild(el('strong','Why this test matters'));
+ purpose.appendChild(el('p',item.guidance?.['Potentially Vulnerable Behavior']||'Determine whether an unintended trust-boundary crossing or security impact is possible.'));
  guidance.appendChild(purpose);
  intro.appendChild(el('p','Work through the steps below. Open linked reports to identify an observed target; checks run only when explicitly requested. Results are observations, not vulnerability findings or automatic completion.','hint'));
  guidance.appendChild(intro);
@@ -1370,7 +1372,8 @@ async function editManual(item,isCurrent=()=>true){
      }
      const actions=el('div',undefined,'tc-step-actions');step.appendChild(actions);
      // Keep optional advanced-analysis help next to the instruction that uses it.
-     if((item.id==='TC-AR-003' && i===4)||(item.consolidated&&item.id==='TC-DL-001'&&i===2))step.appendChild(buildAdvancedModuleToolGuides());
+     if(item.id==='TC-AR-003' && i===4)step.appendChild(buildAdvancedModuleToolGuides());
+     if(item.consolidated&&item.id==='TC-DL-001'&&i===2)step.appendChild(buildAdvancedModuleToolGuides());
      if(item.consolidated&&i===0)step.insertBefore(buildSecurityReview(item),step.querySelector('.tc-step-reports')||actions);
      area.appendChild(step);
     });
