@@ -88,6 +88,10 @@ ARTIFACTS = {
     'snapshot_pre': {"filename": 'snapshot_pre.json', "phase": 'installed_state', "primary": False, "internal": True},
     'target_firewall_rules': {"filename": 'target_firewall_rules.txt', "phase": 'surface', "primary": True},
     'test_cases': {"filename": 'test_cases.txt', "phase": 'reporting', "primary": True},
+    'automated_security_review': {"filename": 'automated_security_review.txt', "phase": 'reporting', "primary": True},
+    'methodology_coverage': {"filename": 'methodology_coverage.txt', "phase": 'reporting', "primary": True},
+    'memory_security_review': {"filename": 'memory_security_review.txt', "phase": 'reporting', "primary": True},
+    'registry_acl_review': {"filename": 'registry_acl_review.txt', "phase": 'reporting', "primary": True},
     'tool_detection': {"filename": 'tool_detection.txt', "phase": 'reporting', "primary": True},
     'updater_components': {"filename": 'updater_components.txt', "phase": 'updater_security', "primary": True},
     'updater_endpoint_candidates': {"filename": 'updater_endpoint_candidates.txt', "phase": 'updater_security', "primary": True},
@@ -162,7 +166,7 @@ MODULE_ARTIFACT_KEYS = {
         "ipc_review", "named_pipe_inventory", "named_pipe_permissions", "ipc_object_handles",
     ),
     "Attack Surface Correlations": ("attack_surface_correlations",),
-    "Test Case Generation": ("test_cases",),
+    "Test Case Generation": ("test_cases", "automated_security_review", "methodology_coverage", "memory_security_review", "registry_acl_review"),
 }
 
 GENERATED_DIRECTORIES = {"decompiled_dotnet", "extracted_installer"}

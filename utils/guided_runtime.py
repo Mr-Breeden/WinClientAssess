@@ -476,6 +476,7 @@ def _run_guided_runtime_impl(root: Path, *, version: str, methodology_version: s
         )
         test_result = generate_test_cases(
             root, "full", Path(render.get("target_filename") or render.get("installer_filename") or "").suffix.lower(), capabilities,
+            **({"consolidated": True, "module_status": reporter.status} if version == "3.0.0-rc4" else {}),
         )
         _replace_module_result(reporter, "Test Case Generation", test_result)
         output_fn("[✓] Test cases refreshed from effective current evidence")

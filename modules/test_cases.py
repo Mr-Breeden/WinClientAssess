@@ -105,8 +105,19 @@ def _applicable_case(case: dict, assessment_dir: Path) -> dict:
 
 
 
-def generate_test_cases(assessment_dir: Path, mode="static", installer_suffix="", capabilities=None):
+def generate_test_cases(assessment_dir: Path, mode="static", installer_suffix="", capabilities=None,
+                        *, consolidated=False, module_status=None):
     cases = TEST_CASES
+    review = {}
+    if consolidated:
+        from modules.rc4_catalog import consolidated_cases
+        from modules.security_review import run_security_review
+        from modules.methodology_coverage import write_coverage
+        capabilities = dict(capabilities or {})
+        review = run_security_review(assessment_dir, mode, capabilities)
+        capabilities["privilege_points"] = bool(review["TC-PB-001"]["points"])
+        cases = consolidated_cases()
+        write_coverage(assessment_dir, module_status, capabilities, review)
 
     capabilities = capabilities or {}
     installer_suffix = str(installer_suffix or "").lower()
@@ -117,10 +128,18 @@ def generate_test_cases(assessment_dir: Path, mode="static", installer_suffix=""
                 for case in cases]
     excluded = [(case, reasons) for case, reasons in excluded if reasons]
     excluded_count = len(excluded)
+    if consolidated:
+        # An updater must actually have candidate evidence; a missing report is not a pass.
+        if not (review.get("TC-UP-001", {}).get("reviewed") or 0):
+            applicable_cases = [c for c in applicable_cases if c["id"] != "TC-UP-001"]
+            if not any(c["id"]=="TC-UP-001" for c, _ in excluded):
+                excluded.extend((c, ["No identified updater candidate in collected evidence"]) for c in cases if c["id"]=="TC-UP-001")
+        excluded_count = len(excluded)
 
     width = 96
     lines = [
         "WCA - TEST CASES",
+        *(["Catalog: RC4 CONSOLIDATED", "Automated analysis: automated_security_review.txt; V6 coverage: methodology_coverage.txt"] if consolidated else []),
         "=" * width,
         "",
         f"Assessment Mode   : {mode}",
@@ -130,7 +149,8 @@ def generate_test_cases(assessment_dir: Path, mode="static", installer_suffix=""
         "Applicability:",
         "  This checklist is generated from the assessment mode and evidence actually produced.",
         "  Specific exclusions and the current evidence limitations are listed immediately below.",
-        "  Managed-runtime tests require managed target evidence; if decompiled source is absent,",
+        "  Managed-runtime source analysis is assessed within application-level review for RC4.",
+        "  Managed-runtime tests in historical catalogs require managed target evidence; if decompiled source is absent,",
         "  the procedure uses runtime classification and instrumentation instead.",
         "",
         "Tracking Instructions:",
@@ -163,7 +183,7 @@ def generate_test_cases(assessment_dir: Path, mode="static", installer_suffix=""
             f"Risk: {case['risk']}",
             "",
             "Procedure:",
-            f"  {case['procedure']}",
+            f"  {case['procedure'] if not consolidated else case.get('look_for', case['procedure'])}",
             "",
             "How to Perform:",
         ]

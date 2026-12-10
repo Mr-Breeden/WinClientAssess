@@ -1790,6 +1790,7 @@ def _run_assessment_engine_impl(args, installer, target_source, target_type, ass
         mode,
         installer.suffix.lower(),
         test_capabilities,
+        consolidated=True, module_status=reporter.status,
     )
 
     coverage = reporter.finalize()

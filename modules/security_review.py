@@ -23,7 +23,7 @@ BROAD = {"everyone", "authenticated users", "nt authority\\authenticated users",
 WRITE = {"fullcontrol", "modify", "write", "writeandexecute", "writedata",
          "appenddata", "createfiles", "createdirectories", "writeattributes",
          "writeextendedattributes", "delete", "deletesubdirectoriesandfiles",
-         "changepermissions", "takeownership", "setvalue", "createsubkey"}
+         "changepermissions", "takeownership", "setvalue", "createsubkey", "writekey"}
 READ = {"fullcontrol", "modify", "read", "readandexecute", "readdata", "listdirectory",
         "queryvalues", "readkey"}
 EXECUTE = {"fullcontrol", "modify", "readandexecute", "writeandexecute",
@@ -77,7 +77,7 @@ def number(body, label):
 
 
 def field(body, label):
-    match = re.search(r"(?m)^\s*" + re.escape(label) + r"\s*:\s*(.*?)\s*$", body)
+    match = re.search(r"(?m)^[ \t]*" + re.escape(label) + r"[ \t]*:[ \t]*(.*?)[ \t]*$", body)
     return clean(match.group(1)) if match else ""
 
 

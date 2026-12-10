@@ -92,6 +92,32 @@ def _route_candidate(root: Path, module: str, title: str = '', evidence: str = '
     """
     base = _applicable_test_links(root, module)
     detail = (title + '\n' + evidence).lower()
+    checklist = artifact_path(root, 'test_cases.txt')
+    if checklist.is_file() and 'Catalog: RC4 CONSOLIDATED' in checklist.read_text(encoding='utf-8', errors='replace')[:500]:
+        available = _available_cases(root)
+        primary = None
+        if module == 'Permissions Review':
+            primary = 'TC-RG-001' if ('hkey_' in detail or 'registry' in detail) else 'TC-FS-001'
+        elif module == 'Privilege Boundary Review':
+            if 'component type: service' in detail:
+                primary = 'TC-SV-001'
+            elif 'component type: scheduled task' in detail:
+                primary = 'TC-TS-001'
+            elif 'component type: hklm startup' in detail:
+                primary = 'TC-RG-001'
+            else:
+                primary = 'TC-PB-001'
+        elif module == 'Advanced .NET / Native Runtime Review':
+            primary = 'TC-DL-001' if 'location category' in detail or 'privileged context' in detail else 'TC-AR-002'
+        elif module == 'Attack Surface Correlations':
+            primary = ('TC-RG-001' if 'registry path' in detail or 'ifeo' in detail or 'com registration' in detail
+                       else 'TC-FS-001' if 'reparse' in detail else 'TC-AR-002')
+        elif module == 'Procmon Analysis':
+            primary = 'TC-CF-001' if 'sensitive value' in detail or 'secret' in detail else None
+        elif base:
+            primary = base[0]
+        linked = [primary] if primary in available else []
+        return linked, INVESTIGATIONS.get(primary, '') if linked else ''
     extras = list(CONDITION_LINKS.get(module, ()))
     if module == 'Permissions Review':
         # Do not route a filesystem ACL candidate to registry solely because

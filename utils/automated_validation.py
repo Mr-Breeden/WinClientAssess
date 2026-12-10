@@ -28,6 +28,7 @@ MAX_PE = 2000
 MAX_MANIFEST = 8 * 1024 * 1024
 STATIC = {
     'TC-IN-001': ('PACKAGE', 'Check extracted MSIX manifest and declared executables', 'package_manifest.txt'),
+    'TC-SG-001': ('PACKAGE', 'Check extracted MSIX manifest and declared executables', 'package_manifest.txt'),
     'TC-PE-001': ('PE', 'Independently recheck retained PE mitigation header flags', 'binary_security_review.txt'),
     'TC-CF-001': ('SECRETS', 'Summarize redacted secret indicators for review', 'secrets_review.txt'),
 }
