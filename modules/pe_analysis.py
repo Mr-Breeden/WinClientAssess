@@ -87,6 +87,19 @@ def _analyze(path):
             row["dep_nx"] = bool(chars & 0x0100)
             row["high_entropy_va"] = bool(chars & 0x0020)
             row["cfg"] = bool(chars & 0x4000)
+            # Allowlisted memory-sensitive import names are metadata, not reachable flaws.
+            risky = {"strcpy", "strcat", "sprintf", "vsprintf", "gets", "wcscpy",
+                     "wcscat", "swprintf", "memcpy", "memmove", "lstrcpy", "lstrcpyA",
+                     "lstrcpyW", "RtlCopyMemory"}
+            names = set()
+            for library in list(getattr(pe, "DIRECTORY_ENTRY_IMPORT", []) or []) + list(getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", []) or []):
+                for item in library.imports:
+                    name = getattr(item, "name", None)
+                    if isinstance(name, bytes):
+                        value = name.decode("ascii", errors="ignore").lstrip("_")
+                        if value in risky:
+                            names.add(value)
+            row["memory_imports"] = sorted(names)
             try:
                 row["dotnet"] = bool(pe.OPTIONAL_HEADER.DATA_DIRECTORY[14].VirtualAddress)
             except (IndexError, AttributeError):
@@ -147,6 +160,7 @@ def run_pe_analysis(roots, assessment_dir, file_inventory=None):
             f"  HighEntropyVA: {row['high_entropy_va']}",
             f"  .NET         : {row['dotnet']}",
             f"  Error        : {row['error'] or 'None'}",
+            f"  Memory-sensitive imports: {', '.join(row.get('memory_imports', [])) if not row.get('error') else 'Unavailable'}",
             "",
         ]
     artifact_path(assessment_dir, "binary_security_review.txt").write_text(

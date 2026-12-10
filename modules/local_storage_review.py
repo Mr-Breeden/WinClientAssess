@@ -380,6 +380,7 @@ def run_local_storage_review(
         kv("Filesystem storage state", fs_state),
         kv("Runtime storage state", runtime_state),
         kv("Target-associated files", len(selected)),
+        kv("Files omitted by safety limit", max(0, len(records)-len(selected))),
         kv("Target-associated registry paths", len(registry_records)),
         kv("Potential-secret indicator files", sum(bool(r.get("Indicators")) for r in selected)),
         kv("Broad-readable indicator files", sum(bool(r.get("Indicators")) and bool(r.get("BroadReadACEs")) for r in selected)),
@@ -485,7 +486,7 @@ def run_local_storage_review(
     return {
         "status": "WARN" if pois else "PASS",
         "details": f"{len(selected)} target-associated storage file(s); {len(registry_records)} registry path(s); {len(pois)} POI-LS review point(s)",
-        "coverage_gap": bool(not filesystem_evidence and not procmon_data),
+        "coverage_gap": bool((not filesystem_evidence and not procmon_data) or len(records) > len(selected)),
         "findings": findings,
         "storage_records": selected,
         "registry_records": list(registry_records.values()),

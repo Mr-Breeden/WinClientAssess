@@ -23,8 +23,10 @@ def credential_field(name: str, value: str) -> bool:
     if not any(word in key for word in SENSITIVE):
         return False
     value = str(value).strip().strip('"\'')
-    probe = value.rstrip(',;.')
-    if _FORMAT_VALUE.fullmatch(probe) or probe.casefold() in PLACEHOLDERS:
+    # Terminal formatting is a classification probe only; retained offsets and
+    # original evidence stay unchanged.
+    probe = re.sub(r"(?:[,;.]|\s|\\[nrt])+$", "", value).strip().strip('"\'')
+    if _FORMAT_VALUE.fullmatch(probe) or probe.casefold() in PLACEHOLDERS or re.fullmatch(r'[\*#xX•●]{3,}', probe):
         return False
     # An integrated-authentication connection string is not itself a secret.
     # The dedicated password-bearing connection string matcher remains active.

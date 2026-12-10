@@ -28,7 +28,9 @@ def run_dll_search_review(assessment_dir: Path, procmon_data=None, runtime_targe
     missing = (procmon_data or {}).get("missing_dlls", []) or []
     context = RuntimeContextIndex(runtime_targets or [], [])
 
-    # De-duplicate identical process/path results.
+    # De-duplicate identical process/path results while retaining occurrence counts.
+    from collections import Counter
+    counts = Counter((str(e.get("Process") or "").lower(), str(e.get("Path") or "").lower()) for e in missing)
     unique = []
     seen = set()
     for event in missing:
@@ -85,6 +87,8 @@ def run_dll_search_review(assessment_dir: Path, procmon_data=None, runtime_targe
             "RunLevel": target.get("RunLevel", ""),
             "PrivilegedContext": privileged,
             "DirectoryExists": acl.get("Exists"),
+            "AclAvailable": bool(acl.get("Exists") and not acl.get("Error")),
+            "Occurrences": counts[(process.lower(), path.lower())],
             "DirectoryOwner": acl.get("Owner"),
             "BroadWriteACEs": broad,
             "LikelyUserWritableLocation": user_location,
@@ -112,6 +116,7 @@ def run_dll_search_review(assessment_dir: Path, procmon_data=None, runtime_targe
         "",
         f"Unique missing DLL lookups : {len(records)}",
         f"Review points              : {len(poi)}",
+        f"ACL unavailable lookups     : {sum(not r['AclAvailable'] for r in records)}",
         f"Environment-derived search paths : {environment_count}",
         "A path may look user-writable without a verified ACL. Review points require broad-write ACL evidence",
         "or a privileged target consumer with a likely writable search location.",
@@ -143,6 +148,9 @@ def run_dll_search_review(assessment_dir: Path, procmon_data=None, runtime_targe
             f"Directory Exists        : {item['DirectoryExists']}",
             f"Likely User-Writable    : {item['LikelyUserWritableLocation']}",
             f"Broad Write ACE Count   : {len(item['BroadWriteACEs'])}",
+            f"ACL Available           : {item['AclAvailable']}",
+            f"Occurrences             : {item['Occurrences']}",
+            *[f"Broad ACE                : {ace.get('Identity')} | {ace.get('Rights')}" for ace in item["BroadWriteACEs"]],
             "",
             "Manual Validation:",
             "  Confirm effective standard-user write permissions, verify the application actually attempts",

@@ -17,7 +17,7 @@ SECURITY_RELEVANT_EXTS = {
     ".pfx", ".p12", ".pem", ".key", ".cer", ".crt",
 }
 
-MAX_ACL_CANDIDATES = 600
+MAX_ACL_CANDIDATES = 2500
 
 
 def _normalized(path):
@@ -225,7 +225,7 @@ def _candidate_paths(pre, post, diff=None, scope_roots=None, runtime_dll_records
     # P17: bounded read-only live directory walk of established application roots.
     # Never enumerate generic Program Files/ProgramData, reparse/symlink targets,
     # or unrelated profile directories. Surface coverage limits in the report.
-    inventory_cap = 1200
+    inventory_cap = 2500
     inventory_count = 0
     inventory_truncated = False
     for root in strong_roots:
