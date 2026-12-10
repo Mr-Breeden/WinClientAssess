@@ -23,6 +23,7 @@ from modules.application_scope import (
 from modules.signature_review import run_signature_review
 from modules.installer_extract import run_installer_extract, finalize_extraction_report
 from modules.msi_analysis import run_msi_analysis
+from modules.package_manifest import run_package_manifest, PACKAGES
 from modules.pe_analysis import run_pe_analysis
 from modules.dotnet_analysis import run_dotnet_analysis
 from modules.configuration_review import run_configuration_review
@@ -64,7 +65,7 @@ from utils.operation_lock import assessment_operation, AssessmentBusyError
 from utils.backend_service import BackendService
 from utils.elevation import is_administrator, launch_elevated, ElevationError
 
-VERSION = "2.2.3"
+VERSION = "3.0.0-rc3"
 METHODOLOGY_VERSION = "1.9"
 ARTIFACT_CATALOG_VERSION = "2.0"
 PRODUCT_SHORT = "WCA"
@@ -159,7 +160,7 @@ def _require_administrator(args, operation: str) -> None:
 def parse_args():
     parser = argparse.ArgumentParser(description="Assess installable or portable Windows thick clients.")
     parser.add_argument("-t", "--target", help="Path to installer, portable executable, or portable application directory")
-    parser.add_argument("-i", "--installer", help="Backward-compatible alias for an installable .msi or .exe target")
+    parser.add_argument("-i", "--installer", help="Backward-compatible alias for an installable MSI, EXE, MSIX, APPX or bundle target")
     parser.add_argument("--target-type", type=str.lower, choices=["installable", "portable"],
                         help="Assessment target type")
     parser.add_argument("--primary-executable", metavar="EXE",
@@ -255,8 +256,9 @@ def _browse_for_installer(initial_dir=None):
             title="Select Windows Installer",
             initialdir=str(initial_dir or Path.cwd()),
             filetypes=[
-                ("Windows Installers", "*.msi *.exe"),
+                ("Windows Installers", "*.msi *.exe *.msix *.appx *.msixbundle *.appxbundle"),
                 ("MSI Packages", "*.msi"),
+                ("MSIX / APPX Packages", "*.msix *.appx *.msixbundle *.appxbundle"),
                 ("Executable Installers", "*.exe"),
                 ("All Files", "*.*"),
             ],
@@ -619,7 +621,7 @@ def resolve_inputs(args):
                     console.print("\n[cyan][+][/cyan] Select the MSI or EXE installer from the Windows file browser.")
                     selected = _browse_for_installer()
                 if not selected:
-                    selected = Prompt.ask("Installer path (.msi/.exe)")
+                    selected = Prompt.ask("Installer path (.msi/.exe/.msix/.appx/.msixbundle/.appxbundle)")
             else:
                 source_kind = Prompt.ask(
                     "Portable target source",
@@ -672,8 +674,8 @@ def resolve_inputs(args):
     if target_type == "installable":
         if not selected_path.is_file():
             raise SystemExit(f"Installer not found: {selected_path}")
-        if selected_path.suffix.lower() not in {".msi", ".exe"}:
-            raise SystemExit("Installable targets must be an .msi or .exe file.")
+        if selected_path.suffix.lower() not in {".msi", ".exe", ".msix", ".appx", ".msixbundle", ".appxbundle"}:
+            raise SystemExit("Installable targets must be MSI, EXE, MSIX, APPX, MSIXBUNDLE or APPXBUNDLE files.")
         source_path = selected_path
         primary_executable = selected_path
     else:
@@ -757,6 +759,8 @@ def main():
     WEB_CONTROL = WebWorkerControl.from_environment()
     if args.gui_preselected_options and WEB_CONTROL is None:
         raise SystemExit("Preselected GUI options require an authenticated local GUI worker.")
+    if args.backend_format != "json" and not args.backend_action:
+        raise SystemExit("--backend-format requires --backend-action")
     # Explicit command-line assessment flags keep their established automation semantics.
     # A bare invocation uses the loopback browser; --cli bypasses the web server.
     explicit_cli_operation = any((args.backend_action, args.target, args.installer,
@@ -778,8 +782,6 @@ def main():
         from utils.gui_server import serve_gui
         serve_gui(port=args.port, version=VERSION)
         return
-    if args.backend_format != "json" and not args.backend_action:
-        raise SystemExit("--backend-format requires --backend-action")
     if args.backend_action:
         if args.backend_action != "capabilities" and not args.backend_assessment:
             response = BackendService(version=VERSION).execute(args.backend_action)
@@ -1059,6 +1061,7 @@ def _run_assessment_engine_impl(args, installer, target_source, target_type, ass
         extraction_result = {"status": "NOT APPLICABLE", "extract_dir": None}
         reporter.set_status("Installer Extraction", "NOT APPLICABLE", "Portable application target")
         reporter.set_status("MSI Analysis", "NOT APPLICABLE", "Portable application target")
+        reporter.set_status("Package Manifest Review", "NOT APPLICABLE", "Portable application target")
     else:
         if args.no_extract:
             extraction_result = {"status": "SKIPPED", "extract_dir": None}
@@ -1069,6 +1072,11 @@ def _run_assessment_engine_impl(args, installer, target_source, target_type, ass
                 reporter, "Installer Extraction", run_installer_extract, installer, assessment_dir,
                 tools, True, application_scope,
             )
+
+        if installer.suffix.lower() in PACKAGES:
+            run_module(reporter, "Package Manifest Review", run_package_manifest, installer, assessment_dir)
+        else:
+            reporter.set_status("Package Manifest Review", "NOT APPLICABLE", "Not an MSIX/APPX target")
 
         if installer.suffix.lower() == ".msi":
             run_module(reporter, "MSI Analysis", run_msi_analysis, installer, assessment_dir)

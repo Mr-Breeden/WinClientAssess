@@ -15,7 +15,7 @@ from utils.assessment_integrity import _atomic_text
 MODULE_GROUPS = {
     "Static Analysis": [
         "Target Information", "Installer Information", "Installer Technology", "Application / Package Scope", "Digital Signature Review",
-        "Installer Extraction", "MSI Analysis", "PE Security Review",
+        "Installer Extraction", "MSI Analysis", "Package Manifest Review", "PE Security Review",
         ".NET Detection / Source Review", "Configuration Review", "Secrets Review",
         "Electron Security Review", "Component Lifecycle Review", "Application / Technology Profile",
     ],
@@ -40,7 +40,7 @@ MODULE_GROUPS = {
 
 CRITICAL_MODULES = {
     "Installer Information", "Installer Extraction", "Baseline Snapshot",
-    "Post-Activity Snapshot", "System Change Analysis", "MSI Analysis",
+    "Post-Activity Snapshot", "System Change Analysis", "MSI Analysis", "Package Manifest Review",
 }
 
 OPTIONAL_MODULES = {

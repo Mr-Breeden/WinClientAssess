@@ -25,10 +25,10 @@ class P18Tests(unittest.TestCase):
             catalog.remember(folder)
             catalog.remove(str(folder))
             self.assertTrue(folder.is_dir())
-            self.assertNotIn(str(folder), [x['path'] for x in catalog.list_recent()])
-            self.assertIn(str(folder), catalog._read()['removed'])
+            self.assertNotIn(str(folder.resolve()), [x['path'] for x in catalog.list_recent()])
+            self.assertIn(str(folder.resolve()), catalog._read()['removed'])
             catalog.remember(folder)
-            self.assertNotIn(str(folder), catalog._read()['removed'])
+            self.assertNotIn(str(folder.resolve()), catalog._read()['removed'])
 
     def test_removing_unknown_recent_rejected(self):
         with TemporaryDirectory() as temp:

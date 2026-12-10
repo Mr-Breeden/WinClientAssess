@@ -77,7 +77,7 @@ class PePatch4Tests(unittest.TestCase):
             root = Path(tmp)
             exe = synthetic_pe(root / "unreadable.exe")
             with patch("modules.pe_analysis._has_pe_header", side_effect=PermissionError("access denied")):
-                self.assertEqual([exe], list(_iter_candidates([root], build_file_inventory([exe]))))
+                self.assertEqual([exe.resolve()], [p.resolve() for p in _iter_candidates([root], build_file_inventory([exe]))])
 
     def test_all_discovered_extensionless_pe_files_are_counted(self):
         with tempfile.TemporaryDirectory() as tmp:

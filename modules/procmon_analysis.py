@@ -505,7 +505,7 @@ def run_procmon_analysis(
         )
 
     return {
-        "status": "WARN" if data["missing_dlls"] or data["access_denied"] else "PASS",
+        "status": "WARN" if data["missing_dlls"] or data["access_denied"] or redaction_count else "PASS",
         "details": (
             f"{data['relevant_rows']} target-relevant event(s); "
             f"{len(data['missing_dlls'])} missing DLL lookup(s); "

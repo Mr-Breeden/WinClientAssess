@@ -59,7 +59,28 @@ $('notificationHistoryClose').addEventListener('click',toggleNotificationHistory
 
 function value(id){return $(id).value.trim();}
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=String(text);if(cls)node.className=cls;return node;}
+// Serialize confirmed review writes for each assessment. Capture the payload at
+// click time; navigation may continue, but later reads cannot race a save.
+const reviewWriteQueues=new Map();
 async function request(route, options = {}) {
+ const body=options.body;
+ const isWrite=options.method==='POST'&&(route==='/api/manual-tests'||
+  (route==='/api/mutate'&&body?.action==='save_review'));
+ const assessment=body?.assessment||(!options.method?new URLSearchParams(route.split('?')[1]||'').get('assessment'):null);
+ const key=assessment?String(assessment).replaceAll('/','\\').toLowerCase():null;
+ if(isWrite&&key){
+  const captured={...options,body:{...body}};
+  const previous=reviewWriteQueues.get(key)||Promise.resolve();
+  const task=previous.catch(()=>{}).then(()=>requestDirect(route,captured));
+  reviewWriteQueues.set(key,task);
+  try{return await task;}finally{if(reviewWriteQueues.get(key)===task)reviewWriteQueues.delete(key);}
+ }
+ if(key&&!options.method&&reviewWriteQueues.has(key)){
+  await reviewWriteQueues.get(key).catch(()=>{});
+ }
+ return requestDirect(route,options);
+}
+async function requestDirect(route, options = {}) {
   const response = await fetch(route, {method: options.method || 'GET', headers:{'X-WCA-Token':token, ...(options.method ? {'Content-Type':'application/json'} : {})}, body: options.body?JSON.stringify(options.body):undefined, cache:'no-store'});
   const result = await response.json();
   if (!result.ok) {
@@ -1184,19 +1205,24 @@ async function loadInlineCandidate(candidate,card,container){
    hint.textContent='No changes to save.';return;
   }
   if(d.changed_evidence){hint.textContent='Evidence changed; refresh and revalidate this candidate before saving.';return;}
-  save.disabled=true;save.textContent='Saving…';
+  const assessment=state.assessment;
+  const submitted={disposition:status.value,notes:notes.value,client_notes:clientNotes.value};
+  save.disabled=true;save.textContent='Saving or queued…';
   try{
    const resp=await request('/api/mutate',{method:'POST',body:{action:'save_review',assessment:state.assessment,
-    candidate_id:d.id,fingerprint:d.fingerprint,disposition:status.value,notes:notes.value,
-    client_notes:clientNotes.value,confirmed:true}});
-   d.status=status.value;d.notes=notes.value;d.client_notes=clientNotes.value;updateUnsaved();
+    candidate_id:d.id,fingerprint:d.fingerprint,...submitted,confirmed:true}});
+   d.status=submitted.disposition;d.notes=submitted.notes;d.client_notes=submitted.client_notes;updateUnsaved();
+   if(assessment!==state.assessment)return;
    const chip=card.querySelector('.linked-wcr-status');if(chip)chip.textContent=d.status;
    card.open=true;
    // Refresh the verified queue projection without rebuilding open WCR cards.
    // Otherwise unsaved notes in sibling WCRs or the manual test would be lost.
-   state.review=(await backend('review')).data;
+   const reviewResult=await backend('review',assessment);
+   const manualResult=await request('/api/manual-tests?'+params({assessment}));
+   if(assessment!==state.assessment)return;
+   const previouslyPending=state.review?.pending;
+   state.review=reviewResult.data;state.manual=manualResult.data;
    state.reviewLoadedAt=Date.now();state.reviewCache.clear();
-   state.manual=(await request('/api/manual-tests?'+params({assessment:state.assessment}))).data;
    const latest=(state.manual.items||[]).find(x=>x.id===state.selectedManual?.id);
    if(latest){
     state.selectedManual={...state.selectedManual,related_candidates:latest.related_candidates};
@@ -1210,7 +1236,10 @@ async function loadInlineCandidate(candidate,card,container){
     const header=$('manualRelated').querySelector('.linked-wcr-header .hint');
     if(header)header.textContent=`${count} pending · All related candidates are shown below. Each saves independently.`;
    }
-   renderTestingQueue();renderWorkspaceSummary();await refresh();
+   state.manualOverview={...state.manual,available:true};
+   renderTestingQueue();renderWorkspaceSummary();renderTestingProgress(state.manualOverview,state.review);
+   // Appendix eligibility may change on the last pending WCR or when one is reopened.
+   if((previouslyPending===0)!==(state.review.pending===0))await refresh();
    hint.textContent=resp.message||'WCR decision saved.';
   }catch(e){hint.textContent='WCR save failed: '+e.message;notice(e,true);}
   finally{save.disabled=state.status?.framework_version!==bootstrap.version;save.textContent='Save WCR decision';}
@@ -1375,6 +1404,15 @@ async function editManual(item,isCurrent=()=>true){
   if(item.id==='TC-SV-001')loadUnquotedServiceCallout(item.id,detailSerial);
   if(item.id==='TC-CF-001')loadSecretIndicatorPanel(item.id,detailSerial);
  loadManualChecks(item.id,detailSerial);
+ // RC3: one optional validation panel within the relevant procedure, not a
+ // second queue. No checks execute on navigation.
+ const validationSteps=guidance.querySelectorAll('.tc-procedure-step');
+ const validationIndex={'TC-IN-001':0,'TC-PE-001':2,'TC-CF-001':3,'TC-IP-002':2,'TC-FS-001':2,'TC-RG-001':3,'TC-LS-001':4};
+ const validationStep=validationSteps[validationIndex[item.id]??0]?.querySelector('.tc-step-actions')||guidance.querySelector('.tc-procedure-step .tc-step-actions')||guidance;
+ if(['TC-IN-001','TC-PE-001','TC-CF-001'].includes(item.id)||
+    (state.status?.mode==='full'&&['TC-LS-001','TC-FS-001','TC-PB-001','TC-DL-001','TC-AR-003','TC-UP-003','TC-SV-001','TC-TS-001','TC-RG-001','TC-NW-001','TC-IP-001','TC-IP-002'].includes(item.id))){
+  validationStep.appendChild(buildAutomatedValidation(item.id,assessment));
+ }
  if(item.id==='TC-PE-001'){
   const area=guidance.querySelector('.tc-procedure-steps');
   const step=area?.querySelectorAll('.tc-procedure-step')[2];
@@ -1808,6 +1846,7 @@ $('peCopyPESecurity').addEventListener('click',()=>{
 // v2.2.3-p4: one-action, read-only DUMPBIN execution and interpretation.
 // Only the authenticated local Python backend can run the configured tool.
 let peAutoEvidenceFolder='',peAutoJobId='';
+const peRunningJobs=new Map(),peFinishedJobs=new Map();
 function peAutoSetup(){
  const select=$('peAutoSingleTarget');select.replaceChildren();
  for(const row of peVerificationRows){
@@ -1815,11 +1854,14 @@ function peAutoSetup(){
   const base=row.path.split('\\').pop();
   const option=el('option',`${row.id} · ${base}`);option.value=row.id;select.appendChild(option);
  }
- $('peAutoRun').disabled=!peVerificationRows.length;
+ $('peAutoRun').disabled=!peVerificationRows.length||peRunningJobs.has(state.assessment);
+ $('peAutoStop').disabled=!peRunningJobs.has(state.assessment);
  set('peAutoStatus',peVerificationRows.length
      ? `${peVerificationRows.length} extracted PE entries loaded. The original installer PE (often PE-0001) is outside this extracted-payload batch. Choose the scope and run independent CFG metadata verification.`
      : 'No PE entries available from this assessment.');
  peAutoScopeChanged();
+ const finished=peFinishedJobs.get(state.assessment);
+ if(finished&&!peRunningJobs.has(state.assessment)){peAutoRender(finished);set('peAutoStatus',finished.error||`Finished: ${finished.done}/${finished.total} files.`);}
 }
 function peAutoScopeChanged(){
  $('peAutoSingleWrap').hidden=$('peAutoScope').value!=='single';
@@ -1856,8 +1898,15 @@ $('peAutoDownload').addEventListener('click',async()=>{
  finally{btn.disabled=false;}
 });
 $('peAutoCopyFolder').addEventListener('click',()=>{if(peAutoEvidenceFolder)peCopy(peAutoEvidenceFolder);});
+$('peAutoStop').addEventListener('click',async()=>{
+ const assessment=state.assessment,id=peRunningJobs.get(assessment);
+ if(!id)return;
+ $('peAutoStop').disabled=true;
+ try{await request('/api/pe-dumpbin/cancel',{method:'POST',body:{assessment,id,confirmed:true}});set('peAutoStatus','Stopping after the current PE file…');}
+ catch(e){set('peAutoStatus','Could not stop verification: '+e.message);$('peAutoStop').disabled=false;}
+});
 $('peAutoRun').addEventListener('click',async()=>{
- if(!state.assessment||!peVerificationRows.length)return;
+ if(!state.assessment||!peVerificationRows.length||peRunningJobs.has(state.assessment))return;
  const assessment=state.assessment,caseId=state.selectedManual?.id;
  const scope=$('peAutoScope').value,id=$('peAutoSingleTarget').value;
  $('peAutoRun').disabled=true;$('peAutoResults').hidden=true;peAutoEvidenceFolder='';peAutoJobId='';$('peAutoDownload').disabled=true;
@@ -1866,19 +1915,24 @@ $('peAutoRun').addEventListener('click',async()=>{
   const started=await request('/api/pe-dumpbin/start',{method:'POST',body:{
    assessment,scope,pe_id:id,confirmed:true}});
   let job=started.job;
-  for(let i=0;i<1500&&job.state==='RUNNING';i++){
-   if(state.assessment!==assessment||state.selectedManual?.id!==caseId)return;
-   set('peAutoStatus',`DUMPBIN verification: ${job.done}/${job.total} files processed…`);
+  peRunningJobs.set(assessment,job.id);
+  if(state.assessment===assessment)$('peAutoStop').disabled=false;
+  while(job.state==='RUNNING'){
+   if(state.assessment===assessment&&state.selectedManual?.id===caseId){
+    const batch=Math.min(job.batch_total||1,Math.floor(job.done/(job.batch_size||150))+1);
+    set('peAutoStatus',`${job.cancel_requested?'Stopping · ':''}DUMPBIN: ${job.done}/${job.total} files · batch ${batch}/${job.batch_total||1}`);
+   }
    await new Promise(resolve=>setTimeout(resolve,1200));
    const status=await request('/api/pe-dumpbin/status?'+params({assessment,id:job.id}));
    job=status.job;
   }
+  peRunningJobs.delete(assessment);peFinishedJobs.set(assessment,job);
   if(state.assessment!==assessment||state.selectedManual?.id!==caseId)return;
   peAutoRender(job);
   if(job.state==='COMPLETED')set('peAutoStatus',`Finished: ${job.done}/${job.total} files. Review the table and independent evidence folder; findings are not created automatically.`);
   else set('peAutoStatus',job.error||'Verification was interrupted or could not complete.');
  }catch(err){if(state.assessment===assessment)set('peAutoStatus','Could not run DUMPBIN: '+err.message);}
- finally{if(state.assessment===assessment)$('peAutoRun').disabled=!peVerificationRows.length;}
+ finally{if(state.assessment===assessment){$('peAutoRun').disabled=!peVerificationRows.length||peRunningJobs.has(assessment);$('peAutoStop').disabled=!peRunningJobs.has(assessment);}}
 });
 
 // p14: conditional, evidence-grounded service-path review; no generic root ACL probes.
@@ -2030,7 +2084,7 @@ $('manualSave').addEventListener('click',async()=>{
  if($('manualLinkedReview').querySelector('.linked-wcr-card[data-unsaved="true"]')){
   set('manualSaveHint','An associated WCR has unsaved changes. Save its decision first so those notes are not lost.');return;
  }
- $('manualSave').disabled=true;
+ $('manualSave').disabled=true;set('manualSaveHint','Saving or queued…');
  try{
   const r=await request('/api/manual-tests',{method:'POST',body:{confirmed:true,assessment:state.assessment,
    case_id:caseId,...submitted}});
@@ -2038,8 +2092,11 @@ $('manualSave').addEventListener('click',async()=>{
    // remain valid, and rebuilding while the tester clicks another case has
    // caused intermittent Testing Queue navigation failures on Windows.
    if(isCurrent())state.selectedManual={...state.selectedManual,...submitted};
-   await loadManualTests({restoreSelection:false});
-   await refresh();
+   if(assessment!==state.assessment)return;
+   state.manual=r.data;state.manualOverview={...r.data,available:true};
+   renderManualList();renderTestingQueue();renderWorkspaceSummary();renderQueueExcludedCases();
+   renderTestingProgress(state.manualOverview,state.review||{total:0,pending:0});
+   set('workflowCount',`${r.data.testing_queue?.resolved??0}/${r.data.testing_queue?.total??0} activities addressed · ${r.data.testing_queue?.remaining??0} remaining`);
   if(isCurrent()){
    const fresh=(state.manual?.items||[]).find(x=>x.id===caseId);
     const outstanding=(fresh?.related_candidates||[]).filter(c=>!['VALIDATED','INFORMATIONAL','NOT APPLICABLE'].includes(c.status)||c.changed_evidence).length;
@@ -2254,4 +2311,72 @@ function addP18GuidanceExamples(host,caseId){
  }
  details.appendChild(el('p',example.interpret));
  host.appendChild(details);
+}
+
+
+// Initial Automated Validation Engine: explicit selection, evidence-backed
+// bounded read-only checks; retain result in this browser session until reload.
+const automatedRuns=new Map(),automatedActive=new Set();
+function buildAutomatedValidation(caseId,assessment){
+ const key=assessment+'\n'+caseId;
+ const panel=el('details',undefined,'review-guide-section');
+ panel.appendChild(el('summary','Automated Validation (initial engine)'));
+ panel.appendChild(el('p','Optional independent checks. Select up to six per run. Results do not change TC/WCR status. Live checks use the WCA account and are not proof of effective standard-user access.','hint'));
+ const choices=el('div'),message=el('p','Open this section to prepare eligible checks.','hint');
+ message.setAttribute('role','status');
+ const refresh=el('button','Load available checks','button outline');refresh.type='button';
+ const run=el('button','Run selected validation checks','button primary');run.type='button';run.disabled=true;
+ const output=el('div');
+ let plan=null,running=automatedActive.has(assessment);
+ const current=()=>state.assessment===assessment&&state.selectedManual?.id===caseId&&panel.isConnected;
+ const render=result=>{
+  output.replaceChildren();
+  if(!result)return;
+  output.appendChild(el('p',result.integrity_unchanged?'Integrity unchanged at completion.':'Assessment changed: rerun required.','hint'));
+  output.appendChild(makeTable(['Check','Result','Interpretation'],result.results.map(x=>[x.title,x.status,x.detail])));
+  const text=['WCA INITIAL AUTOMATED VALIDATION',caseId,'Started UTC: '+result.started,'Finished UTC: '+result.finished,
+   'Manifest digest: '+result.manifest_sha256,'Integrity unchanged: '+result.integrity_unchanged,
+   'No TC or WCR decision changed. Metadata and local observations are not vulnerability confirmation.','',
+   ...result.results.flatMap(x=>[x.id+' | '+x.title,x.status+' | '+x.detail,'Source: '+x.source,x.evidence||'',''])].join('\n');
+  const evidence=el('details');evidence.appendChild(el('summary','View validation evidence'));evidence.appendChild(el('pre',text,'manual-report-content'));output.appendChild(evidence);
+  const download=el('button','Download validation evidence (.txt)','button outline');download.type='button';
+  download.addEventListener('click',()=>{
+   const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+   const a=document.createElement('a');a.href=url;a.download=caseId+'-Automated-Validation.txt';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+  });output.appendChild(download);
+ };
+ const load=async()=>{
+  if(automatedActive.has(assessment)){message.textContent='A validation is active for this assessment. Reopen this panel when it finishes.';return;}
+  running=false;
+  refresh.disabled=true;run.disabled=true;choices.replaceChildren();message.textContent='Preparing integrity-verified checks…';
+  try{
+   plan=(await request('/api/automated-validation?'+params({assessment,case_id:caseId}))).data;
+   if(!current())return;
+   for(const check of plan.checks){
+    const label=el('label'),input=document.createElement('input');
+    input.type='checkbox';input.value=check.id;
+    input.addEventListener('change',()=>{run.disabled=running||choices.querySelectorAll('input:checked').length===0||choices.querySelectorAll('input:checked').length>plan.max_selected;});
+    label.appendChild(input);label.appendChild(document.createTextNode(' '+check.title+' ('+check.kind+')'));
+    const line=el('div');line.appendChild(label);choices.appendChild(line);
+   }
+   message.textContent=plan.checks.length?plan.notice:'No eligible automated checks; continue the manual procedure.';
+  }catch(e){if(current())message.textContent='Validation plan unavailable: '+e.message;}
+  finally{refresh.disabled=false;}
+ };
+ refresh.addEventListener('click',load);
+ run.addEventListener('click',async()=>{
+  const selected=[...choices.querySelectorAll('input:checked')].map(x=>x.value);
+  if(running||automatedActive.has(assessment)||!plan||!selected.length||selected.length>plan.max_selected)return;
+  automatedActive.add(assessment);running=true;run.disabled=true;refresh.disabled=true;
+  message.textContent='Running selected checks. Navigation is allowed; changing the assessment may invalidate the run.';
+  try{
+   const result=(await request('/api/automated-validation/run',{method:'POST',body:{assessment,case_id:caseId,token:plan.token,selected,confirmed:true}})).data;
+   automatedRuns.set(key,result);
+   if(current()){render(result);message.textContent='Validation completed. Review the results and download evidence if needed.';}
+  }catch(e){if(current())message.textContent='Validation unavailable: '+e.message;}
+  finally{automatedActive.delete(assessment);running=false;refresh.disabled=false;run.disabled=choices.querySelectorAll('input:checked').length===0||choices.querySelectorAll('input:checked').length>plan.max_selected;}
+ });
+ panel.appendChild(message);panel.appendChild(refresh);panel.appendChild(choices);panel.appendChild(run);panel.appendChild(output);
+ panel.addEventListener('toggle',()=>{if(panel.open&&!plan&&!refresh.disabled)load();});
+ render(automatedRuns.get(key));return panel;
 }

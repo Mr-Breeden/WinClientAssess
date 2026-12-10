@@ -125,15 +125,16 @@ def test_guided_runtime_summary_distinguishes_observed_not_observed_and_unavaila
     assert summary['processes'][0]['role'] == 'Service'
 
 
-def test_append_session_keeps_bounded_history_and_single_authoritative_report(tmp_path):
+def test_append_session_preserves_all_history_and_single_authoritative_report(tmp_path):
     root = tmp_path / 'case'
     (root / 'reports').mkdir(parents=True)
     (root / 'working').mkdir()
     for idx in range(22):
         append_session(root, {'captured_at': f't{idx}', 'checklist': {}, 'surfaces': {}, 'counts': {}, 'privileged_processes': [], 'examples': {}, 'network': [], 'pipes': []})
     data = json.loads((root / 'working' / 'guided_runtime_observations.json').read_text())
-    assert len(data['sessions']) == 20
-    assert data['sessions'][0]['captured_at'] == 't2'
+    assert len(data['sessions']) == 22
+    assert data['sessions'][0]['captured_at'] == 't0'
+    assert data['sessions'][-1]['captured_at'] == 't21'
     assert artifact_path(root, 'guided_runtime_observation.txt').is_file()
 
 

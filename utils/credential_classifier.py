@@ -13,6 +13,9 @@ PLACEHOLDERS = {'', 'true', 'false', 'yes', 'no', 'none', 'null', 'enabled',
                 'password', 'secret', 'token', '<secret>', 'xxx', 'xxxx', '[hidden]', '[redacted]', '<redacted>', '[masked]', '<masked>', 'your_password_here', 'your_secret_here', 'password_here'}
 
 
+# Complete format placeholders, not actual token/key values.
+_FORMAT_VALUE = re.compile(r'(?i)(?:(?:0x|ox)?%[-+ #0]*\d*(?:\.\d+)?(?:hh|ll|h|l|I64|I32|z|t|j)?[diouxefgacspn]|(?:0x)?\{\d+(?:,[+-]?\d+)?(?::[^}]+)?\})')
+
 def credential_field(name: str, value: str) -> bool:
     key = re.sub('[^a-z0-9]', '', str(name).casefold())
     if any(excluded in key for excluded in PUBLIC_FIELDS):
@@ -20,6 +23,13 @@ def credential_field(name: str, value: str) -> bool:
     if not any(word in key for word in SENSITIVE):
         return False
     value = str(value).strip().strip('"\'')
+    probe = value.rstrip(',;.')
+    if _FORMAT_VALUE.fullmatch(probe) or probe.casefold() in PLACEHOLDERS:
+        return False
+    # An integrated-authentication connection string is not itself a secret.
+    # The dedicated password-bearing connection string matcher remains active.
+    if 'connectionstring' in key and not re.search(r'(?i)(?:password|pwd|accountkey|sharedaccesssignature)\s*=\s*[^;\s]+', value):
+        return False
     if len(value) < 4 or value.casefold() in PLACEHOLDERS:
         return False
     if re.fullmatch(r'[\*#xX•●]{3,}', value) or re.fullmatch(r'[\[<](?:hidden|redacted|masked|removed|secret|password)[\]>]', value, re.I):

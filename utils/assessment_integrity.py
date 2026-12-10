@@ -118,13 +118,24 @@ def _human_index(manifest: dict[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def create_manifest(root: Path, *, framework_version: str, methodology_version="1.0", catalog_version="1.0") -> dict[str, Any]:
+def create_manifest(root: Path, *, framework_version: str, methodology_version="1.0", catalog_version="1.0", previous_manifest=None, changed_files=None) -> dict[str, Any]:
     """Record exactly the files retained by a finalized structured assessment."""
     root = Path(root)
     state = AssessmentState.load(root)
     if state is None:
         raise ValueError("Assessment state is missing: cannot finalize an integrity manifest")
-    grouped = _inventory(root)
+    if previous_manifest is None:
+        grouped = _inventory(root)
+    else:
+        # Only the explicit manual-review transaction may use this path.
+        # Its caller must fully verify before mutation and after commit.
+        # Never bless changed payloads by recomputing their expected hashes.
+        if set(changed_files or ()) != {"working/manual_test_review.json"}:
+            raise ValueError("Unsupported incremental manifest scope")
+        grouped = {group: dict(entries) for group, entries in previous_manifest["files"].items()}
+        grouped["reports"].pop(INDEX_NAME, None)
+        relative = "working/manual_test_review.json"
+        grouped["supporting"][relative] = _record(_safe_path(root, relative))
     trees = {}
     for dirname in sorted(GENERATED_DIRECTORIES):
         directory = generated_directory_path(root, dirname)

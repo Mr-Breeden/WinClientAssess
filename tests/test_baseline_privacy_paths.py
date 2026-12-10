@@ -112,7 +112,7 @@ class SensitiveEvidenceTests(unittest.TestCase):
             target.write_text('password="FirstHighlySensitiveValue99"\napi_key="AnotherSensitiveValue123"\n', encoding="utf-8")
             result = run_secrets_review([target], root)
             saved = (root / "secrets_review.txt").read_text(encoding="utf-8")
-            self.assertEqual("PASS", result["status"])  # Both patterns are low confidence alone.
+            self.assertEqual("WARN", result["status"])  # Non-placeholder credential assignments require review.
             self.assertIn("[REDACTED]", saved)
             self.assertIn("Line", saved)
             for fragment in ("FirstHighly", "eValue99", "Another", "eValue123"):

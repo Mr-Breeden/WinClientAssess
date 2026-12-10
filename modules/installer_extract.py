@@ -2,10 +2,12 @@ from __future__ import annotations
 from utils.assessment_layout import artifact_path, generated_directory_path
 
 import os
+import zipfile
 import shutil
 from pathlib import Path
 
 from utils.command_runner import run_command
+from modules.package_manifest import PACKAGES, extract_package
 from utils.file_inventory import inventory_stats
 from utils.report_format import header, kv, format_bytes, humanize_size_references
 
@@ -106,6 +108,18 @@ def run_installer_extract(installer: Path, assessment_dir: Path, tools, defer_re
         if not defer_report:
             _write_report(assessment_dir, method, result, extract_dir, installer, notes)
         return payload
+
+    if installer.suffix.lower() in PACKAGES:
+        try:
+            result = extract_package(installer, extract_dir)
+            return success("Python zipfile (MSIX/APPX)", result)
+        except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
+            shutil.rmtree(extract_dir, ignore_errors=True)
+            notes.append(f"MSIX/APPX extraction error: {type(exc).__name__}: {exc}")
+            _write_report(assessment_dir, "MSIX/APPX extraction failed",
+                          {"returncode": 1, "stderr": notes[-1]}, extract_dir, installer, notes)
+            return {"status": "WARN", "details": "Package extraction failed; static payload coverage incomplete",
+                    "coverage_gap": True, "extract_dir": None}
 
     if installer.suffix.lower() == ".msi":
         lessmsi = tools.get("lessmsi", {}).get("path")

@@ -85,23 +85,47 @@ def _candidate(label,path,location_type,location,encoding,*,line=None,meta=None)
             'block_length':meta.get('block_length',0),'column':meta.get('column',0)}
 
 
+def _noncredential_context(text, match, format_hint):
+    """Recognize narrowly scoped diagnostics and source-code constructs."""
+    key, value = match['key'], match['value']
+    prefix = text[max(0, match.start()-100):match.start()]
+    suffix = text[match.end():match.end()+120]
+    normalized = key.casefold()
+    if normalized == 'token' and re.search(
+            r'(?i)(?:\bversion|\bentry point|\blocal signature)\s+$', prefix):
+        return True
+    if normalized == 'secret' and re.search(r'(?i)\binvalid retry key\s+$', prefix):
+        return True
+    if format_hint in ('pe', 'text'):
+        if re.fullmatch(r'(?i)DOMTokenList(?:Prototype)?', key):
+            return True
+        if value.casefold().rstrip(',.') == 'function' and re.match(r'\s*\(', suffix):
+            return True
+        if normalized == 'accesskey' and value.casefold() == 'accesskey' and re.match(r"""['"]\s*,?""", suffix):
+            return True
+        if normalized == 'this.credentials' and re.fullmatch(
+                r'(?:input|options|this)\.credentials(?:\\[nrt])*', value):
+            return True
+    return False
+
+
 def _plain_candidates(text, *, format_hint='', metrics=None):
     """Yield validated name/value and syntax matches; no generic HTML matches."""
     if format_hint in ('xml','config','pe','text'):
         for m in XML.finditer(text):
-            if credential_field(m['key'],m['value']):
+            if credential_field(m['key'],m['value']) and not _noncredential_context(text,m,format_hint):
                 yield 'XML credential element',m.start(),m.end()
             elif metrics is not None:metrics['noncredential_markup_suppressed']+=1
     if format_hint in ('json','pe','text'):
         for m in JSON.finditer(text):
-            if credential_field(m['key'],m['value']):
+            if credential_field(m['key'],m['value']) and not _noncredential_context(text,m,format_hint):
                 yield 'JSON credential property',m.start(),m.end()
             elif metrics is not None:metrics['noncredential_json_suppressed']+=1
     for m in ASSIGN.finditer(text):
         # Avoid matching the second colon in C++ scope operators as an assignment.
         if m.start('value') > 0 and text[m.start('value')-1:m.start('value')] == ':':
             continue
-        if credential_field(m['key'],m['value']):
+        if credential_field(m['key'],m['value']) and not _noncredential_context(text,m,format_hint):
             yield 'Named credential assignment',m.start(),m.end()
         elif metrics is not None and any(word in m['key'].lower() for word in ('secret','password','token','key')):
             metrics['placeholder_or_public_assignment_suppressed']+=1

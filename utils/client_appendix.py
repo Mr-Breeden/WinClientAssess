@@ -48,10 +48,10 @@ def _esc(text: object) -> str:
     return html.escape(sanitize_report_text(text), quote=True)
 
 
-def export_readiness(root: Path) -> tuple[dict, dict, list[dict]]:
+def export_readiness(root: Path, *, verified_integrity=None) -> tuple[dict, dict, list[dict]]:
     """Return an immutable readiness view or raise before exporting anything."""
     root = Path(root).resolve()
-    integrity = verify_assessment(root)
+    integrity = verify_assessment(root) if verified_integrity is None else verified_integrity
     if integrity.get('status') != 'PASS':
         raise ClientAppendixError('Assessment integrity is not PASS; do not export altered or incomplete evidence.')
     state = AssessmentState.load(root)

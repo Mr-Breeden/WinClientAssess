@@ -47,7 +47,7 @@ def main():
             if sys.argv[1] == 'file':
                 path = filedialog.askopenfilename(parent=parent,
                     title='Choose target executable / installer',
-                    filetypes=[('EXE / MSI', '*.exe *.msi'), ('All files','*.*')])
+                    filetypes=[('EXE / MSI / MSIX / APPX', '*.exe *.msi *.msix *.appx *.msixbundle *.appxbundle'), ('All files','*.*')])
             else:
                 path = filedialog.askdirectory(parent=parent, title='Choose directory')
         finally:

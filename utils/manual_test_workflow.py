@@ -249,9 +249,9 @@ def _excluded_case_explanations(root: Path) -> list[dict]:
     return result[:50]
 
 
-def read_manual_workflow(root: Path) -> dict:
+def read_manual_workflow(root: Path, *, verified: bool = True) -> dict:
     """Return minimal listing; private notes are available only per selected case."""
-    overview = _snapshot(Path(root))
+    overview = _snapshot(Path(root), verified=verified)
     overview['excluded_cases'] = _excluded_case_explanations(Path(root))
     overview['testing_queue'] = testing_queue(root, verified=False, manual=overview)
     for item in overview['items']:
@@ -271,7 +271,7 @@ def read_manual_detail(root: Path, case_id: str) -> dict:
 
 
 def save_manual_decision(root: Path, *, case_id: str, fingerprint: str, status: str,
-                         notes: str = '', evidence_reference: str = '', client_notes: str = '', current_version: str = '2.2.3') -> dict:
+                         notes: str = '', evidence_reference: str = '', client_notes: str = '', current_version: str = '3.0.0-rc3') -> dict:
     root = Path(root)
     if (not isinstance(notes, str) or len(notes) > MAX_INPUT or
             not isinstance(client_notes, str) or len(client_notes) > MAX_INPUT or
@@ -312,6 +312,7 @@ def save_manual_decision(root: Path, *, case_id: str, fingerprint: str, status: 
         # proven safe. No manual state or temporary backup is exported to clients.
         backup_dir = Path(tempfile.mkdtemp(prefix='.wca-manual-backup-', dir=root.parent))
         previous = {}
+        cleanup_verified = False
         try:
             for item in (manifest_path, index_path, decision_path):
                 previous[item] = item.read_bytes() if item.exists() else None
@@ -325,9 +326,11 @@ def save_manual_decision(root: Path, *, case_id: str, fingerprint: str, status: 
                 os.replace(staged, decision_path)
                 create_manifest(root, framework_version=state.data['framework_version'],
                                 methodology_version=manifest['methodology_version'],
-                                catalog_version=manifest['artifact_catalog_version'])
+                                catalog_version=manifest['artifact_catalog_version'],
+                                previous_manifest=manifest, changed_files={REVIEW_FILE.as_posix()})
                 if verify_assessment(root).get('status') != 'PASS':
                     raise ValueError('Manual review update did not pass post-save integrity.')
+                cleanup_verified = True
             except BaseException as err:
                 staged.unlink(missing_ok=True)
                 try:
@@ -340,11 +343,12 @@ def save_manual_decision(root: Path, *, case_id: str, fingerprint: str, status: 
                             os.replace(restore, item)
                     if verify_assessment(root).get('status') != 'PASS':
                         raise ValueError('Rollback integrity verification failed.')
+                    cleanup_verified = True
                 except Exception as rollback_error:
                     raise RuntimeError('Manual test update failed; backup retained for manual integrity recovery.') from rollback_error
                 raise ValueError('Manual test update failed and original assessment state was restored.') from err
         finally:
             # Never silently discard a backup if integrity is still broken.
-            if verify_assessment(root).get('status') == 'PASS':
+            if cleanup_verified:
                 shutil.rmtree(backup_dir, ignore_errors=True)
-    return read_manual_workflow(root)
+        return read_manual_workflow(root, verified=False)

@@ -214,8 +214,10 @@ def test_no_injection_from_untrusted_executable_path(tmp_path):
                              'Path: C:\\ProgramData\\Widget\\work.exe\'; Remove-Item C:\\\\ -Recurse\n'
                              'Directory: C:\\ProgramData\\Widget\n'}
     commands = checks(malicious, root)
-    # PowerShell single-quoted arguments must escape embedded quote characters.
-    assert "work.exe''; Remove-Item" in commands[1]
+    # Untrusted executable paths containing command separators must not enter generated commands.
+    assert commands
+    assert all("Remove-Item" not in command for command in commands)
+    assert "attack_surface_correlations.txt" in commands[0]
     assert not any('<AFFECTED_PATH>' in command for command in commands)
 
 

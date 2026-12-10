@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from tests.test_tester_queue_m2_p2 import _candidate_fixture
+from wca import VERSION
 from utils.assessment_integrity import create_manifest, verify_assessment
 from utils.manual_test_workflow import read_manual_detail, read_manual_workflow, save_manual_decision
 
@@ -14,7 +15,7 @@ def _update(root, status):
     doc=json.loads(p.read_text(encoding='utf-8'))
     doc['items']['WCR-DLL']['status']=status
     p.write_text(json.dumps(doc),encoding='utf-8')
-    create_manifest(root,framework_version='2.2.1',methodology_version='1.9',catalog_version='2.0')
+    create_manifest(root,framework_version=VERSION,methodology_version='1.9',catalog_version='2.0')
 
 
 def test_completed_manual_keeps_pending_linked_candidate_in_remaining(tmp_path):

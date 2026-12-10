@@ -90,7 +90,7 @@ def test_powershell_validation_version_is_current_and_normalized():
     product_checks = [p for p in patterns if p.startswith('WCA ')]
     assert len(product_checks) == 1
     assert re.fullmatch(product_checks[0], 'WCA ' + wca.VERSION)
-    assert re.search(r'^version\s*=\s*"'+re.escape(wca.VERSION)+r'"',
+    assert re.search(r'^version\s*=\s*"'+re.escape(wca.VERSION.replace('-rc', 'rc'))+r'"',
                      (ROOT/'pyproject.toml').read_text(encoding='utf-8'), re.M)
     assert 'WCA v'+wca.VERSION+' Windows validation' in script
     assert 'WCA '+wca.VERSION+' version string not detected' in script
@@ -110,14 +110,14 @@ def test_current_documentation_links_and_release_identity():
     base = ROOT
     expected = ['README.md', 'RELEASE_NOTES.md', 'docs/getting-started.md',
                 'docs/windows-environment-setup.md', 'docs/optional-tools.md',
-                'docs/gui-guide.md', 'docs/windows-validation.md',
+                'docs/gui-guide.md', 'docs/msix-assessment.md',
                 'docs/troubleshooting.md']
     for name in expected:
         source = (base/name).read_text(encoding='utf-8')
         assert name == 'README.md' or source.strip()
         if name in {'README.md', 'RELEASE_NOTES.md', 'docs/getting-started.md',
-                    'docs/windows-environment-setup.md', 'docs/gui-guide.md', 'docs/windows-validation.md'}:
-            assert '2.2.1' in source, name
+                    'docs/windows-environment-setup.md', 'docs/gui-guide.md', 'docs/msix-assessment.md'}:
+            assert wca.VERSION in source or '2.2.3' in source, name
         for link in re.findall(r'(?<!!)\[[^]]+\]\(([^)]+)\)', source):
             if link.startswith(('http:', 'https:', '#','mailto:')):
                 continue

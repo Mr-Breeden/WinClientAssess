@@ -62,7 +62,7 @@ Broad Write ACEs (1)
     assert "icacls 'C:\\ProgramData\\Example'" in checks(dll, root)
     assert "-a 'Example'" in checks(pipe, root)[0]
     assert "sc.exe qc 'ExampleService'" in checks(service, root)
-    assert "icacls 'C:\\'" in checks(service, root)[-1]
+    assert all("icacls 'C:\\'" not in command for command in checks(service, root))
     assert all('Program Files' not in x for x in checks(perm, root))
     assert all('ProgramData' not in x for x in checks(boundary, root))
     assert all('<' not in x for obj in (dll,pipe,service,perm,boundary) for x in checks(obj, root))

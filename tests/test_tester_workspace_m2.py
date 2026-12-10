@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from html.parser import HTMLParser
 import json
+from wca import VERSION
 import threading
 from urllib.parse import urlencode
 
@@ -32,7 +33,7 @@ def _fixture(tmp_path):
     source.write_bytes(b'MSI fixture')
     root = tmp_path / 'case'
     state = AssessmentState.create(root, assessment_name='Fixture', installer=source,
-                                   mode='full', framework_version='2.2.1', options={}, tools={})
+                                   mode='full', framework_version=VERSION, options={}, tools={})
     state.mark_complete('COMPLETE_WITH_OPTIONAL_GAPS')
     reports = root / 'reports'
     (reports / 'installer_analysis.txt').write_text('Verified installer evidence', encoding='utf-8')
@@ -58,7 +59,7 @@ When NOT to Report:
 Procedure:
   Verify signature_review.txt if available.
 ''', encoding='utf-8')
-    create_manifest(root, framework_version='2.2.1', methodology_version='1.9', catalog_version='2.0')
+    create_manifest(root, framework_version=VERSION, methodology_version='1.9', catalog_version='2.0')
     assert verify_assessment(root)['status'] == 'PASS'
     return root
 
@@ -78,17 +79,21 @@ def test_manual_case_report_links_and_procedures_come_from_verified_checklist(tm
     assert verify_assessment(root)['status'] == 'PASS'
 
 
-def test_manual_case_links_do_not_expose_symlink_or_large_report(tmp_path):
+def test_manual_case_links_reject_symlinks_and_bound_large_report_preview(tmp_path):
     root = _fixture(tmp_path)
     external = tmp_path / 'unrelated.txt'
     external.write_text('Private material', encoding='utf-8')
     # Changes to the checklist require a re-verified manifest before reading.
     checklist = root / 'reports/test_cases.txt'
     checklist.write_text(checklist.read_text() + '\nHow to Perform:\n  Read private_link.txt and over_limit.txt.\n')
-    (root / 'reports/over_limit.txt').write_bytes(b'X' * 500_001)
-    create_manifest(root, framework_version='2.2.1', methodology_version='1.9', catalog_version='2.0')
+    from utils.gui_server import read_report, MAX_REPORT
+    (root / 'reports/over_limit.txt').write_bytes(b'X' * (MAX_REPORT + 1))
+    create_manifest(root, framework_version=VERSION, methodology_version='1.9', catalog_version='2.0')
     assert verify_assessment(root)['status'] == 'PASS'
-    assert 'over_limit.txt' not in read_manual_detail(root, 'TC-SG-001')['reports']
+    assert 'over_limit.txt' in read_manual_detail(root, 'TC-SG-001')['reports']
+    preview = read_report(root, 'over_limit.txt')
+    assert '[PREVIEW TRUNCATED:' in preview
+    assert len(preview.encode('utf-8')) <= MAX_REPORT
     # Assessment verification itself must reject any symlink before a report link is created.
     try:
         (root / 'reports/private_link.txt').symlink_to(external)
@@ -123,13 +128,13 @@ def test_workspace_nav_filters_and_inline_report_ui():
     assert 'page-review' not in parser.pages and 'page-workflow' not in parser.pages
     assert len(parser.ids) == len(set(parser.ids)), 'Each GUI ID must be unique'
     for name in ('manualSearch','manualStatusFilter','manualCategoryFilter','manualFilterCount',
-                 'manualGuidance','manualReportLinks','manualReportPane','manualReportContent',
+                 'manualGuidance','manualReportLinks','queueReportPane','queueReportContent',
                  'workspace-pane-review','workspace-pane-manual','workspace-pane-final'):
         assert name in parser.ids
     assert 'data-tab="workspace"' in markup
     assert 'data-tab="review"' not in markup and 'data-tab="workflow"' not in markup
     assert 'function renderManualList()' in script
-    assert 'function previewManualReport(name)' in script
+    assert 'function previewQueueReport(name,anchor' in script
     assert "request('/api/report?'" in script
     assert "go('reports');await loadReport(report)" not in script
 
@@ -140,7 +145,7 @@ def test_manual_http_links_are_authenticated_and_read_only(tmp_path):
     from utils.gui_server import JobManager, make_server
     root=_fixture(tmp_path)
     jobs=JobManager(catalog=RecentAssessments(tmp_path/'catalog.json'))
-    server=make_server(port=0, version='2.2.1',jobs=jobs,token='known-test-token')
+    server=make_server(port=0, version=VERSION,jobs=jobs,token='known-test-token')
     thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
     try:
         query=urlencode({'assessment':str(root)})

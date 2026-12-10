@@ -1,4 +1,4 @@
-"""WCA v2.2.3 loopback-only GUI adapter.
+"""WCA v3.0.0-rc3 loopback-only GUI adapter.
 
 No new collectors. Mutations are delegated to the v1.9.6-derived BackendService
 or to private Python workers, where tester checkpoints are acknowledged in the browser.
@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -103,7 +104,7 @@ def overview_snapshot(root: Path, service: BackendService) -> dict:
     manual = {'total': 0, 'resolved': 0, 'remaining': 0, 'available': False}
     if info.get('integrity', {}).get('status') == 'PASS' and info.get('status') == 'COMPLETED':
         try:
-            manual = {**read_manual_workflow(root), 'available': True}
+            manual = {**read_manual_workflow(root, verified=False), 'available': True}
             manual.pop('items', None)
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -347,7 +348,7 @@ def _validated_job_inputs(payload: dict) -> tuple[Path, list[str], str]:
     primary = str(payload.get('primary_executable') or '').strip()
     if target_type not in ('installable', 'portable') or mode not in ('static', 'full'):
         raise ValueError('Unsupported target type or mode.')
-    if not target.exists() or (target_type == 'installable' and (not target.is_file() or target.suffix.lower() not in ('.msi', '.exe'))):
+    if not target.exists() or (target_type == 'installable' and (not target.is_file() or target.suffix.lower() not in ('.msi', '.exe', '.msix', '.appx', '.msixbundle', '.appxbundle'))):
         raise ValueError('Installer or target does not exist.')
     if target_type == 'portable' and not (target.is_dir() or (target.is_file() and target.suffix.lower() == '.exe')):
         raise ValueError('Portable target must be an EXE or an application directory.')
@@ -397,7 +398,7 @@ def _validated_job_inputs(payload: dict) -> tuple[Path, list[str], str]:
 
 class JobManager:
     """One CLI worker per assessment; never launches a target or PoC itself."""
-    def __init__(self, version: str = '2.2.3', catalog: RecentAssessments | None = None):
+    def __init__(self, version: str = '3.0.0-rc3', catalog: RecentAssessments | None = None):
         self.catalog = catalog or RecentAssessments()
         self.version = version
         self.jobs: dict[str, dict] = {}
@@ -635,8 +636,11 @@ def build_handler(*, token: str, version: str, jobs: JobManager, port: int,
                     'Confirm the selected executable path, then retry.')
         elif route == '/api/pe-dumpbin/start' and ('dumpbin' in value or 'selection' in value or 'pe entries' in value):
             code, message, guidance = ('PE_VERIFICATION_NOT_READY',
-                'DUMPBIN verification could not start with this PE selection.',
-                'Check that DUMPBIN is FOUND in Tool Readiness, PE file paths still exist, and the selection is 50 files or fewer.')
+                ('DUMPBIN is not ready. Check Tool Readiness.' if 'not ready' in value else
+                 'A DUMPBIN verification is already running for this assessment.' if 'already running' in value else
+                 'No eligible analyzed PE files are available for this selection.' if 'no applicable' in value else
+                 'DUMPBIN verification could not start with this PE selection.'),
+                'Check Tool Readiness for DUMPBIN, valid PE paths and whether the selected scope contains eligible files. Large selections are processed automatically.')
         elif 'already active' in value:
             code, message, guidance = ('ASSESSMENT_BUSY', 'Another operation is active for this assessment.',
                                        'Open the Assessment Worker to inspect its progress.')
@@ -793,6 +797,11 @@ def build_handler(*, token: str, version: str, jobs: JobManager, port: int,
                     root = safe_assessment_root(query.get('assessment'))
                     self._json({'ok': True, 'data': read_manual_workflow(root)})
                     return
+                if route == '/api/automated-validation':
+                    from utils.automated_validation import plan
+                    root = safe_assessment_root(query.get('assessment'))
+                    self._json({'ok': True, 'data': plan(root, query.get('case_id', ''))})
+                    return
                 if route == '/api/manual-checks':
                     from utils.test_case_checks import available_checks
                     root = safe_assessment_root(query.get('assessment'))
@@ -839,14 +848,15 @@ def build_handler(*, token: str, version: str, jobs: JobManager, port: int,
                     return
                 if route == '/api/pe-dumpbin/download':
                     root = safe_assessment_root(query.get('assessment'))
-                    archive, filename = PE_DUMPBIN_JOBS.package(query.get('id', ''), root)
-                    self.send_response(200)
-                    self.send_header('Content-Type', 'application/zip')
-                    self.send_header('Content-Disposition', 'attachment; filename="' + filename + '"')
-                    self.send_header('Cache-Control', 'no-store')
-                    self.send_header('Content-Length', str(len(archive)))
-                    self.end_headers()
-                    self.wfile.write(archive)
+                    archive, size, filename = PE_DUMPBIN_JOBS.package_stream(query.get('id', ''), root)
+                    with archive:
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/zip')
+                        self.send_header('Content-Disposition', 'attachment; filename="' + filename + '"')
+                        self.send_header('Cache-Control', 'no-store')
+                        self.send_header('Content-Length', str(size))
+                        self.end_headers()
+                        shutil.copyfileobj(archive, self.wfile, length=1024*1024)
                     return
                 if route == '/api/pe-dumpbin/status':
                     root = safe_assessment_root(query.get('assessment'))
@@ -951,6 +961,12 @@ def build_handler(*, token: str, version: str, jobs: JobManager, port: int,
                     # All responses are no-store; never log or persist original values.
                     self._json({'ok': True, 'data': indicator_context(root, payload['indicator'], reveal=True)})
                     return
+                if route == '/api/pe-dumpbin/cancel':
+                    if payload.get('confirmed') is not True:
+                        raise ValueError('Explicit tester action required to stop DUMPBIN.')
+                    root = safe_assessment_root(payload.get('assessment'))
+                    self._json({'ok': True, 'job': PE_DUMPBIN_JOBS.cancel(payload.get('id', ''), root)})
+                    return
                 if route == '/api/pe-dumpbin/start':
                     if payload.get('confirmed') is not True:
                         raise ValueError('Explicit tester action required before running DUMPBIN.')
@@ -959,6 +975,14 @@ def build_handler(*, token: str, version: str, jobs: JobManager, port: int,
                     job = PE_DUMPBIN_JOBS.start(root, verified['rows'],
                                                 payload.get('scope', ''), payload.get('pe_id', ''))
                     self._json({'ok': True, 'job': job})
+                    return
+                if route == '/api/automated-validation/run':
+                    from utils.automated_validation import run
+                    if payload.get('confirmed') is not True:
+                        raise ValueError('Explicit tester confirmation required for validation.')
+                    root = safe_assessment_root(payload.get('assessment'))
+                    result = run(root, payload.get('case_id', ''), payload.get('token'), payload.get('selected'))
+                    self._json({'ok': True, 'data': result})
                     return
                 if route == '/api/manual-checks/run':
                     from utils.test_case_checks import run_check
@@ -1033,7 +1057,7 @@ def build_handler(*, token: str, version: str, jobs: JobManager, port: int,
     return GUIHandler
 
 
-def make_server(port: int = 9001, *, version: str = '2.2.3', jobs: JobManager | None = None,
+def make_server(port: int = 9001, *, version: str = '3.0.0-rc3', jobs: JobManager | None = None,
                 token: str | None = None, catalog: RecentAssessments | None = None) -> ThreadingHTTPServer:
     if not 0 <= port <= 65535:
         raise ValueError('Invalid port.')
@@ -1055,7 +1079,7 @@ def make_server(port: int = 9001, *, version: str = '2.2.3', jobs: JobManager | 
     return server
 
 
-def serve_gui(port: int = 9001, version: str = '2.2.3'):
+def serve_gui(port: int = 9001, version: str = '3.0.0-rc3'):
     server = make_server(port=port, version=version)
     url = f'http://127.0.0.1:{server.server_port}/#session={server.wca_token}'
     print(f'WCA v{version} private GUI session URL: {url}')

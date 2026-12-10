@@ -105,7 +105,7 @@ def _pem_at(blob:bytes,*,offset:int|None=None,line:int|None=None):
     return None
 
 
-def _string_context(blob:bytes,offset:int,encoding:str)->tuple[str,str]:
+def _string_context(blob:bytes,offset:int,encoding:str,expected_label:str='')->tuple[str,str]:
     start=max(0,offset-32768)
     end=min(len(blob),offset+MAX_PEM_BYTES)
     window=blob[start:end]
@@ -127,10 +127,10 @@ def _string_context(blob:bytes,offset:int,encoding:str)->tuple[str,str]:
     target_index=(offset-address)//stride
     exact=''
     for label,mstart,mend in _plain_candidates(text,format_hint='pe'):
-        if mstart==target_index:
+        if mstart==target_index and (not expected_label or label.casefold()==expected_label.casefold()):
             exact=_scalar_value(text[mstart:mend],label)
             break
-    return '\n'.join(excerpt),exact or text
+    return '\n'.join(excerpt),exact
 
 
 def indicator_context(root:Path,identifier:str,*,reveal:bool=True)->dict:
@@ -163,10 +163,10 @@ def indicator_context(root:Path,identifier:str,*,reveal:bool=True)->dict:
             for label,start,end in _plain_candidates(target,format_hint='text'):
                 if (row['column'] and start!=col) or label.casefold()!=row['type'].casefold():continue
                 value=_scalar_value(target[start:end],label);break
-            if not value:value=target
+            # Never label an unmatched line as the original candidate value.
         begin=max(0,number-11);finish=min(len(lines),number+10)
         context='\n'.join(f'{i+1:>6} {lines[i][:3000]}' for i in range(begin,finish))
-        result.update(status='OBSERVED',context=context if reveal else '[REDACTED]',
+        result.update(status='OBSERVED' if value else 'NOT_REPRODUCED',context=context if reveal else '[REDACTED]',
                       original_value=value[:MAX_PEM_BYTES] if reveal else '')
         return result
     try:offset=int(row['offset'],16)
@@ -186,9 +186,9 @@ def indicator_context(root:Path,identifier:str,*,reveal:bool=True)->dict:
                           key_bits=info['key_bits'],public_fingerprint=info['public_fingerprint'])
         context=f'Complete {row["type"]} block at PE file offset 0x{offset:X}; metadata verified during collection.'
     else:
-        context,value=_string_context(blob,offset-begin,row.get('encoding','ASCII'))
+        context,value=_string_context(blob,offset-begin,row.get('encoding','ASCII'),row['type'])
         # Relative window must be converted to absolute offset for readability.
         context=re.sub(r'(?m)^0x([0-9A-Fa-f]+)\s+',lambda m:f'0x{int(m[1],16)+begin:X}  ',context)
-    result.update(status='OBSERVED',context=context if reveal else '[REDACTED]',
+    result.update(status='OBSERVED' if value else 'NOT_REPRODUCED',context=context if reveal else '[REDACTED]',
                   original_value=value if reveal else '')
     return result
