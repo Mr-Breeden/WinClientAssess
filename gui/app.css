@@ -302,3 +302,11 @@
 .p18-pe-comparison strong{display:block;margin-bottom:6px;font-size:12px}
 .p18-pe-present{color:#87d4ae}
 .p18-pe-comparison pre{background:rgba(9,18,31,.6);padding:10px;border:1px solid var(--border);border-radius:8px}
+
+/* RC4 compact results-first guidance */
+.rc4-security-review,.rc4-objectives{border:1px solid var(--border,#3a4148);border-radius:8px;padding:12px;margin:10px 0}
+.rc4-security-review .rc4-summary-line{margin:5px 0;overflow-wrap:anywhere}
+.rc4-review-point{border-left:3px solid #c68a3b;padding:8px 10px;margin:8px 0;overflow-wrap:anywhere}
+.rc4-review-point p{margin:4px 0}
+.rc4-objective-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:8px 0}
+.rc4-objective-row select{max-width:100%}

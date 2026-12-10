@@ -1352,7 +1352,7 @@ async function editManual(item,isCurrent=()=>true){
     chunks.forEach((chunk,i)=>{
      const step=el('div',undefined,'tc-procedure-step');step.dataset.step=String(i);
      const header=el('div',undefined,'tc-step-heading');
-     header.appendChild(el('span',`STEP ${i+1}`,'tc-step-number'));header.appendChild(el('strong',tcStepLabel(item.id,i,chunk)));step.appendChild(header);
+     header.appendChild(el('span',`STEP ${i+1}`,'tc-step-number'));header.appendChild(el('strong',item.consolidated&&item.id!=='TC-PE-001'?(i===0?'Review automated evidence':'Validate and interpret'):tcStepLabel(item.id,i,chunk)));step.appendChild(header);
      step.appendChild(el('p',chunk.replace(/^\d+[.)]\s*/,''),'tc-step-instruction'));
      const sources=tcStepReports(chunk,item.reports||[]);
      if(sources.length){
@@ -1370,7 +1370,8 @@ async function editManual(item,isCurrent=()=>true){
      }
      const actions=el('div',undefined,'tc-step-actions');step.appendChild(actions);
      // Keep optional advanced-analysis help next to the instruction that uses it.
-     if(item.id==='TC-AR-003' && i===4)step.appendChild(buildAdvancedModuleToolGuides());
+     if((item.id==='TC-AR-003' && i===4)||(item.consolidated&&item.id==='TC-DL-001'&&i===2))step.appendChild(buildAdvancedModuleToolGuides());
+     if(item.consolidated&&i===0)step.insertBefore(buildSecurityReview(item),step.querySelector('.tc-step-reports')||actions);
      area.appendChild(step);
     });
    }else{
@@ -1395,7 +1396,7 @@ async function editManual(item,isCurrent=()=>true){
   const steps=guidance.querySelectorAll('.tc-procedure-step');
   const assigned={'TC-IP-002':2,'TC-FS-001':2,'TC-RG-001':3,
                   'TC-MC-001':0,'TC-PM-001':3,'TC-LS-001':4};
-  const target=steps[assigned[item.id]??0];
+  const target=steps[item.consolidated?0:assigned[item.id]??0];
   if(target)addP18GuidanceExamples(target,item.id);
  }
 
@@ -1408,9 +1409,9 @@ async function editManual(item,isCurrent=()=>true){
  // second queue. No checks execute on navigation.
  const validationSteps=guidance.querySelectorAll('.tc-procedure-step');
  const validationIndex={'TC-IN-001':0,'TC-PE-001':2,'TC-CF-001':3,'TC-IP-002':2,'TC-FS-001':2,'TC-RG-001':3,'TC-LS-001':4};
- const validationStep=validationSteps[validationIndex[item.id]??0]?.querySelector('.tc-step-actions')||guidance.querySelector('.tc-procedure-step .tc-step-actions')||guidance;
- if(['TC-IN-001','TC-PE-001','TC-CF-001'].includes(item.id)||
-    (state.status?.mode==='full'&&['TC-LS-001','TC-FS-001','TC-PB-001','TC-DL-001','TC-AR-003','TC-UP-003','TC-SV-001','TC-TS-001','TC-RG-001','TC-NW-001','TC-IP-001','TC-IP-002'].includes(item.id))){
+ const validationStep=validationSteps[item.consolidated&&item.id!=='TC-PE-001'?Math.min(1,validationSteps.length-1):validationIndex[item.id]??0]?.querySelector('.tc-step-actions')||guidance.querySelector('.tc-procedure-step .tc-step-actions')||guidance;
+ if(['TC-IN-001','TC-SG-001','TC-PE-001','TC-CF-001'].includes(item.id)||
+    (state.status?.mode==='full'&&['TC-LS-001','TC-FS-001','TC-PB-001','TC-DL-001','TC-AR-003','TC-UP-003','TC-UP-001','TC-SV-001','TC-TS-001','TC-RG-001','TC-NW-001','TC-IP-001','TC-IP-002'].includes(item.id))){
   validationStep.appendChild(buildAutomatedValidation(item.id,assessment));
  }
  if(item.id==='TC-PE-001'){
@@ -1456,6 +1457,8 @@ async function editManual(item,isCurrent=()=>true){
  // Inserting after the reports section (even when hidden) also works when a
  // test case has no additional reports or no related WCRs.
  reportSection.after(completion, related, inline);
+ completion.querySelector('.rc4-objectives')?.remove();
+ if(item.objectives?.length)completion.insertBefore(buildSecurityObjectives(item),completion.querySelector('.form-grid'));
  renderManualList();
 }
 // p9: one procedure owns its evidence, target, read-only validation and interpretation.
@@ -1506,7 +1509,8 @@ function tcStepReports(wording,available){
  return available.filter(name=>[...wanted].some(x=>x.toLowerCase()===name.toLowerCase()));
 }
 function tcProcedureStep(check,steps,caseId){
- const index=tcStepAssignments[caseId]?.[check.kind];
+ const rc4=state.selectedManual?.consolidated&&state.selectedManual.id===caseId;
+ const index=rc4&&caseId!=='TC-PE-001'?(caseId==='TC-CF-001'?0:Math.min(1,steps.length-1)):tcStepAssignments[caseId]?.[check.kind];
  return Number.isInteger(index)&&index>=0&&index<steps.length?index:-1;
 }
 function tcCheckTarget(check){
@@ -2078,7 +2082,8 @@ $('manualSave').addEventListener('click',async()=>{
  if(!state.assessment||!state.selectedManual)return;
  const assessment=state.assessment,caseId=state.selectedManual.id;
   const submitted={fingerprint:state.selectedManual.fingerprint,status:$('manualStatus').value,
-   evidence_reference:$('manualEvidence').value,notes:$('manualNotes').value,client_notes:$('manualClientNotes').value};
+   evidence_reference:$('manualEvidence').value,notes:$('manualNotes').value,client_notes:$('manualClientNotes').value,
+   objective_statuses:Object.fromEntries([...$('manualEditor').querySelectorAll('.rc4-objective-select')].map(x=>[x.dataset.objective,x.value]))};
  const isCurrent=()=>assessment===state.assessment&&state.selectedManual?.id===caseId&&
   (state.workspacePane!=='queue'||state.activeQueue?.id===caseId);
  if($('manualLinkedReview').querySelector('.linked-wcr-card[data-unsaved="true"]')){
@@ -2320,7 +2325,7 @@ const automatedRuns=new Map(),automatedActive=new Set();
 function buildAutomatedValidation(caseId,assessment){
  const key=assessment+'\n'+caseId;
  const panel=el('details',undefined,'review-guide-section');
- panel.appendChild(el('summary','Automated Validation (initial engine)'));
+ panel.appendChild(el('summary','Independent Automated Validation'));
  panel.appendChild(el('p','Optional independent checks. Select up to six per run. Results do not change TC/WCR status. Live checks use the WCA account and are not proof of effective standard-user access.','hint'));
  const choices=el('div'),message=el('p','Open this section to prepare eligible checks.','hint');
  message.setAttribute('role','status');
@@ -2379,4 +2384,56 @@ function buildAutomatedValidation(caseId,assessment){
  panel.appendChild(message);panel.appendChild(refresh);panel.appendChild(choices);panel.appendChild(run);panel.appendChild(output);
  panel.addEventListener('toggle',()=>{if(panel.open&&!plan&&!refresh.disabled)load();});
  render(automatedRuns.get(key));return panel;
+}
+
+
+// RC4 results-first review. Only textContent and fixed reference schemes are
+// used: a report can contain hostile application-controlled text.
+function buildSecurityReview(item){
+ const data=item.automated_review;
+ const panel=el('section',undefined,'rc4-security-review');
+ panel.appendChild(el('h4','Automated security review'));
+ if(!data){panel.appendChild(el('p','Automated review evidence unavailable. Continue with the supporting reports and manual checks.','hint'));return panel;}
+ for(const line of data.summary||[]){
+  if(line.startsWith('Reference: ')){
+   const url=line.slice(11);
+   if(/^https:\/\/(?:learn\.microsoft\.com|cwe\.mitre\.org|owasp\.org)\//.test(url)){
+    const a=el('a','Technical reference (optional)');a.href=url;a.target='_blank';a.rel='noopener noreferrer';panel.appendChild(a);
+   }
+  }else{
+   const row=el('p',line,line.startsWith('Coverage limitations:')?'hint':'rc4-summary-line');panel.appendChild(row);
+  }
+ }
+ const pts=data.points||[];
+ const renderPoint=(host,value)=>{
+  const row=el('div',undefined,'rc4-review-point');
+  const pieces=String(value).split(' | ');
+  row.appendChild(el('strong',pieces.shift()||'Review point'));
+  if(pieces.length)row.appendChild(el('p',pieces.join(' | '),'hint'));
+  host.appendChild(row);
+ };
+ for(const value of pts.slice(0,12))renderPoint(panel,value);
+ if(pts.length>12){
+  const more=el('details',undefined,'review-guide-section');
+  more.appendChild(el('summary','Show '+(pts.length-12)+' more prioritized review points'));
+  pts.slice(12).forEach(v=>renderPoint(more,v));panel.appendChild(more);
+ }
+ if(data.total>pts.length)panel.appendChild(el('p','Preview shows '+pts.length+' of '+data.total+' points. The complete TXT report retains the full list.','hint'));
+ const anchor=el('div',undefined,'tc-summary-report');
+ const btn=el('button','View complete automated_security_review.txt','button outline');
+ btn.type='button';btn.addEventListener('click',()=>previewQueueReport(data.report,anchor));panel.appendChild(btn);panel.appendChild(anchor);
+ return panel;
+}
+function buildSecurityObjectives(item){
+ const panel=el('section',undefined,'rc4-objectives');
+ panel.appendChild(el('h3','Independent security objectives'));
+ panel.appendChild(el('p','Record the outcome of each applicable objective. Notes remain optional. These decisions do not change WCR dispositions.','hint'));
+ for(const name of item.objectives){
+  const row=el('div',undefined,'rc4-objective-row');row.appendChild(el('span',name));
+  const select=el('select',undefined,'rc4-objective-select');select.dataset.objective=name;
+  select.setAttribute('aria-label',name);
+  for(const value of ['NOT STARTED','IN PROGRESS','COMPLETED','NOT APPLICABLE','BLOCKED']){const option=el('option',value);option.value=value;select.appendChild(option);}
+  select.value=item.objective_statuses?.[name]||'NOT STARTED';row.appendChild(select);panel.appendChild(row);
+ }
+ return panel;
 }

@@ -424,15 +424,29 @@ def run_security_review(root, mode, capabilities, *, collector=None):
         [point("signature_review.txt","SIGNATURE","Supplied target","Non-valid Authenticode status",status)] if status and status.lower()!="valid" else [],
         1 if status else None)
     msi=get("msi_analysis.txt")
-    out["TC-MS-001"]=result("Read MSI database and identify CustomAction and InstallExecuteSequence for privileged installer review.",
-        "No automatic custom-action reachability or effective permission assessment is asserted. Review the full table when present.",
-        ("msi_analysis.txt","installer_technology.txt"),reviewed=None)
+    custom=[]
+    action_count=0
+    # Only parse indexed CustomAction table rows. Never duplicate arguments or
+    # source/target strings, which may contain sensitive MSI properties.
+    for rid,title,chunk in blocks(msi,"CUSTOMACTION"):
+        action_count+=1
+        chunk=re.split(r"(?m)^\[[A-Z][A-Z0-9]+-\d+\]",chunk,maxsplit=1)[0]
+        name=field(chunk,"Action") or rid
+        try:
+            flags=int(field(chunk,"Type"),0)
+        except ValueError:
+            continue
+        if flags & 0x400 or flags & 0x800 or (flags & 0xF) in (1,2,5,6):
+            custom.append(point("msi_analysis.txt",rid,name,"Deferred/non-impersonating or executable/script custom-action type requires context review.","Type="+str(flags)))
+    out["TC-MS-001"]=result("Review retained MSI CustomAction types and available execution-sequence evidence.",
+        "Flag matching identifies review targets, not actual elevation, execution reachability or influence. Rendered table limits apply.",
+        ("msi_analysis.txt","installer_technology.txt"),custom,action_count if msi else None)
     drv=get("new_drivers.txt")
     out["TC-DR-001"]=result("Review new driver signature and broad modification indicators.",
         "Device-interface and IOCTL authorization require independent testing.",
         ("new_drivers.txt",),
         [point("new_drivers.txt",rid,title,"Driver ACL or signing state warrants review.",field(chunk,"Driver Path"))
-         for rid,title,chunk in blocks(drv,"DRV") if (number(chunk,"Driver broad-write ACEs") or 0)>0 or (field(chunk,"Signature Status") and field(chunk,"Signature Status")!="Valid")],
+         for rid,title,chunk in blocks(drv,"DRV") if (number(chunk,"Driver broad-write ACEs") or 0)>0 or (field(chunk,"Authenticode Status") and field(chunk,"Authenticode Status")!="Valid") or (number(chunk,"Parent broad-write ACEs") or 0)>0],
         number(drv,"New drivers"))
     out["TC-AS-001"]=result("Correlate available managed/native application context and source-review entry points.",
         "Application-specific authentication, authorization, cryptography, GUI, binary manipulation, memory exposure, transport and API testing remain tester-driven.",

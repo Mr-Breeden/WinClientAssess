@@ -1,4 +1,4 @@
-"""WCA v3.0.0-rc3 loopback-only GUI adapter.
+"""WCA v3.0.0-rc4 loopback-only GUI adapter.
 
 No new collectors. Mutations are delegated to the v1.9.6-derived BackendService
 or to private Python workers, where tester checkpoints are acknowledged in the browser.
@@ -398,7 +398,7 @@ def _validated_job_inputs(payload: dict) -> tuple[Path, list[str], str]:
 
 class JobManager:
     """One CLI worker per assessment; never launches a target or PoC itself."""
-    def __init__(self, version: str = '3.0.0-rc3', catalog: RecentAssessments | None = None):
+    def __init__(self, version: str = '3.0.0-rc4', catalog: RecentAssessments | None = None):
         self.catalog = catalog or RecentAssessments()
         self.version = version
         self.jobs: dict[str, dict] = {}
@@ -1001,6 +1001,7 @@ def build_handler(*, token: str, version: str, jobs: JobManager, port: int,
                         notes=payload.get('notes', ''),
                         evidence_reference=payload.get('evidence_reference', ''),
                         client_notes=payload.get('client_notes', ''),
+                        objective_statuses=payload.get('objective_statuses'),
                         current_version=version)
                     self._json({'ok': True, 'message': 'Manual test decision saved and integrity verified.',
                                 'data': saved})
@@ -1057,7 +1058,7 @@ def build_handler(*, token: str, version: str, jobs: JobManager, port: int,
     return GUIHandler
 
 
-def make_server(port: int = 9001, *, version: str = '3.0.0-rc3', jobs: JobManager | None = None,
+def make_server(port: int = 9001, *, version: str = '3.0.0-rc4', jobs: JobManager | None = None,
                 token: str | None = None, catalog: RecentAssessments | None = None) -> ThreadingHTTPServer:
     if not 0 <= port <= 65535:
         raise ValueError('Invalid port.')
@@ -1079,7 +1080,7 @@ def make_server(port: int = 9001, *, version: str = '3.0.0-rc3', jobs: JobManage
     return server
 
 
-def serve_gui(port: int = 9001, version: str = '3.0.0-rc3'):
+def serve_gui(port: int = 9001, version: str = '3.0.0-rc4'):
     server = make_server(port=port, version=version)
     url = f'http://127.0.0.1:{server.server_port}/#session={server.wca_token}'
     print(f'WCA v{version} private GUI session URL: {url}')

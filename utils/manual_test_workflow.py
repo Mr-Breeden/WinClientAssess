@@ -68,6 +68,11 @@ def _cases(root: Path) -> list[dict]:
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 750_000:
         raise ValueError('Verified test_cases.txt is required.')
     content = path.read_text(encoding='utf-8', errors='replace')
+    consolidated = 'Catalog: RC4 CONSOLIDATED' in content[:500]
+    review_sections = {}
+    if consolidated:
+        from modules.security_review import read_source, REPORT
+        review_sections = dict(re.findall(r"(?m)^CASE (TC-[A-Z]{2}-\d{3})\n([\s\S]*?)^END CASE$", read_source(root, REPORT)))
     hits = list(CASE_RE.finditer(content))
     if not hits:
         raise ValueError('No applicable test cases in the verified checklist.')
@@ -80,6 +85,8 @@ def _cases(root: Path) -> list[dict]:
         # Stable to line-ending differences, sensitive to changes in procedure/evidence.
         fingerprint = hashlib.sha256((case_id + '\n' + title + '\n' +
                                      body.replace('\r\n', '\n').strip()).encode('utf-8')).hexdigest()
+        if consolidated:
+            fingerprint = hashlib.sha256((fingerprint + review_sections.get(case_id, '')).encode('utf-8')).hexdigest()
         rows.append({'id': case_id, 'title': sanitize_report_text(title)[:160], 'fingerprint': fingerprint,
                      **_case_guidance(root, body)})
     # One contextual application-level activity replaces treating the full
@@ -101,11 +108,31 @@ def _cases(root: Path) -> list[dict]:
                     "When NOT to Report:\nThe presence of a tool finding or client-only code does "
                     "not independently prove a vulnerability.\n")
         identifier, title = 'TC-AS-001', 'Application-Level and External-Tool Security Review'
+        if consolidated:
+            title = 'Application-Level Security Review'
+            guidance = ("Procedure:\nValidate application-specific security objectives not addressed in other cases. "
+                        "Review the automatically mapped V6 coverage gaps without treating them as a second checklist.\n"
+                        "How to Perform:\n1. Review methodology_coverage.txt, attack_surface_test_plan.txt, "
+                        "and dotnet_source_review.txt or runtime_managed_context.txt where available. "
+                        "2. Independently evaluate reachable authentication, authorization, session, input and "
+                        "business-logic boundaries; use appropriate approved application testing tools. "
+                        "3. Review managed/native source, cryptographic parameters, application trust and "
+                        "client-side security checks as applicable. 4. Evaluate remaining applicable manual "
+                        "methodology using approved external tools; use advanced_instrumentation_plan.txt only as needed.\n"
+                        "Expected Secure Behavior:\nSecurity-sensitive checks are enforced at the intended trust boundary.\n"
+                        "When NOT to Report:\nA code pattern or client-only observation does not establish security impact.\n")
         if not any(x['id'] == identifier for x in rows):
             digest = hashlib.sha256((identifier + title + guidance +
               hashlib.sha256(plan.read_bytes()).hexdigest()).encode('utf-8')).hexdigest()
+            if consolidated:
+                digest = hashlib.sha256((digest + review_sections.get(identifier, '')).encode('utf-8')).hexdigest()
             rows.append({'id': identifier, 'title': title, 'fingerprint': digest,
                          **_case_guidance(root, guidance)})
+    if consolidated:
+        from modules.rc4_catalog import OBJECTIVES
+        for row in rows:
+            row['consolidated'] = True
+            row['objectives'] = list(OBJECTIVES.get(row['id'], ()))
     return rows
 
 
@@ -169,7 +196,8 @@ def _snapshot(root: Path, *, verified: bool = True) -> dict:
         total[status] += 1
         if previous and not matched:
             stale += 1
-        output.append({**case, 'related_candidates': links.get(case['id'], []), 'status': status, 'notes': sanitize_report_text(previous.get('notes', ''))[:MAX_INPUT] if valid else '',
+        objectives = {key: (previous.get('objective_statuses', {}).get(key, 'NOT STARTED') if valid and isinstance(previous.get('objective_statuses'), dict) else 'NOT STARTED') for key in case.get('objectives', [])}
+        output.append({**case, 'objective_statuses': objectives, 'related_candidates': links.get(case['id'], []), 'status': status, 'notes': sanitize_report_text(previous.get('notes', ''))[:MAX_INPUT] if valid else '',
                        'evidence_reference': sanitize_report_text(previous.get('evidence_reference', ''))[:1000] if valid else '',
                        'client_notes': sanitize_report_text(previous.get('client_notes', ''))[:MAX_INPUT] if valid else '',
                        'changed_evidence': bool(previous and not matched) or (matched and previous.get('status') == 'ADDRESSED IN GUIDED REVIEW' and status == 'NOT STARTED'),
@@ -267,11 +295,14 @@ def read_manual_detail(root: Path, case_id: str) -> dict:
     item = next((x for x in _snapshot(Path(root))['items'] if x['id'] == case_id), None)
     if not item:
         raise ValueError('Unknown manual test case.')
+    if item.get('consolidated'):
+        from modules.security_review import read_case_review
+        item['automated_review'] = read_case_review(Path(root), case_id)
     return item
 
 
 def save_manual_decision(root: Path, *, case_id: str, fingerprint: str, status: str,
-                         notes: str = '', evidence_reference: str = '', client_notes: str = '', current_version: str = '3.0.0-rc3') -> dict:
+                         notes: str = '', evidence_reference: str = '', client_notes: str = '', current_version: str = '3.0.0-rc4', objective_statuses=None) -> dict:
     root = Path(root)
     if (not isinstance(notes, str) or len(notes) > MAX_INPUT or
             not isinstance(client_notes, str) or len(client_notes) > MAX_INPUT or
@@ -287,6 +318,15 @@ def save_manual_decision(root: Path, *, case_id: str, fingerprint: str, status: 
         target = next((item for item in before['items'] if item['id'] == case_id), None)
         if not target or target['fingerprint'] != fingerprint:
             raise ValueError('The applicable test case has changed. Reopen before saving.')
+        objectives = target.get('objectives', [])
+        provided = objective_statuses if objective_statuses is not None else {}
+        if not isinstance(provided, dict) or any(k not in objectives or v not in STATUSES[:5] for k,v in provided.items()):
+            raise ValueError('Unsupported security objective or outcome.')
+        outcomes = {k: provided.get(k, target.get('objective_statuses', {}).get(k, 'NOT STARTED')) for k in objectives}
+        if status == 'NOT APPLICABLE':
+            outcomes = {k: 'NOT APPLICABLE' for k in objectives}
+        if status in ('COMPLETED', 'ADDRESSED IN GUIDED REVIEW') and any(v not in ('COMPLETED','NOT APPLICABLE') for v in outcomes.values()):
+            raise ValueError('Record each consolidated security objective as completed or not applicable before completing the case.')
         if status == 'ADDRESSED IN GUIDED REVIEW' and (
             not target['related_candidates'] or any(
                 c['status'] not in ('VALIDATED', 'NOT APPLICABLE', 'INFORMATIONAL') or c.get('changed_evidence')
@@ -301,6 +341,7 @@ def save_manual_decision(root: Path, *, case_id: str, fingerprint: str, status: 
         document = _review_state(root)
         document['items'][case_id] = {
             'fingerprint': fingerprint, 'status': status,
+            'objective_statuses': outcomes,
             'notes': sanitize_report_text(notes),
             'evidence_reference': sanitize_report_text(evidence_reference),
             'client_notes': sanitize_report_text(client_notes),

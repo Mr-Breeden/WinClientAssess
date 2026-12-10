@@ -34,9 +34,10 @@ ACL_CASE_REPORTS = {
     'TC-LS-001': ('local_storage_review.txt',),
     'TC-FS-001': ('filesystem_changes.txt', 'installed_directories.txt', 'installed_files.txt'),
     'TC-PB-001': ('privilege_boundary_review.txt',),
-    'TC-DL-001': ('dll_search_review.txt',),
+    'TC-DL-001': ('dll_search_review.txt', 'runtime_module_boundary.txt'),
     'TC-AR-003': ('runtime_module_boundary.txt',),
     'TC-UP-003': ('updater_staging_review.txt',),
+    'TC-UP-001': ('updater_staging_review.txt',),
 }
 
 
@@ -106,6 +107,8 @@ def _case_paths(case_id: str, name: str, body: str) -> list[str]:
         for block in re.split(r'(?m)^\[POI-PB-\d+\]', body)[1:]:
             result += re.findall(r'(?m)^Path:\s*(.+?)\s*$', block)[:1]
         return result[:MAX_CHECKS]
+    if case_id == 'TC-DL-001' and name == 'runtime_module_boundary.txt':
+        return _case_paths('TC-AR-003', name, body)
     if case_id == 'TC-DL-001':
         # Prefer the report's actual POIs and explicitly recorded likely-writable
         # directories, not every benign missing-DLL lookup in Program Files.
@@ -140,7 +143,7 @@ def _case_paths(case_id: str, name: str, body: str) -> list[str]:
         for block in re.split(r'(?m)^\[POI-AR-\d+\]', body)[1:]:
             out += re.findall(r'(?mi)^(?:Module Path|Path)\s*:\s*(.+?)\s*$', block)[:1]
         return out[:MAX_CHECKS]
-    if case_id == 'TC-UP-003':
+    if case_id in ('TC-UP-003','TC-UP-001'):
         # No generic permissions fallback: a staging item must be observed.
         out = []
         for block in re.split(r'(?m)^\[(?:POI-UP|UPD-STAGE|UPD-ACL|STAGE|UPDATER)-\d+\]', body)[1:]:
@@ -168,6 +171,15 @@ def _raw_checks(root: Path, case: dict) -> list[dict]:
     out = []
     # Existing reports are linked within How to Perform or Additional References. They are
     # not executable tests and must never appear as Run Check actions.
+    if case.get('consolidated') and case_id in ('TC-FS-001','TC-LS-001'):
+        from modules.security_review import read_case_review
+        summary=read_case_review(root,case_id) or {}
+        for row in summary.get('points',[]):
+            match=re.match(r"(permissions_review|local_storage_review)\.txt \[(?:ACL|STORE)-\d+\] (.*?) \|",row)
+            path=_local_path(match.group(2)) if match else None
+            if path:
+                _add(out,kind='acl',target=path,title='Inspect flagged ACL: '+ntpath.basename(path.rstrip('\\')),
+                     detail='Recheck exact observed path and parent. Effective access still requires the intended user token.',source=match.group(1)+'.txt')
     for name in ACL_CASE_REPORTS.get(case_id, ()):
         body = _report(root, name)
         candidates = _case_paths(case_id, name, body)
@@ -221,6 +233,18 @@ def _raw_checks(root: Path, case: dict) -> list[dict]:
                      detail='Read configured principal, actions and run level; no task execution.',
                      source='scheduled_tasks_review.txt')
     if case_id == 'TC-RG-001':
+        # Prefer flagged, recorded key ACL observations in the consolidated case.
+        if case.get('consolidated'):
+            from modules.security_review import read_case_review
+            summary = read_case_review(root,case_id) or {}
+            for row in summary.get('points',[]):
+                match=re.match(r"registry_acl_review\.txt \[RGACL-\d+\] Registry::(HKEY_(?:LOCAL_MACHINE|CURRENT_USER)\\[^|]+) \|",row)
+                if not match:
+                    continue
+                name=match.group(1).strip()
+                if len(name)<450 and not any(x in name for x in ('\r','\n','"',"'",'|')):
+                    _add(out,kind='registry',target=name,title='Inspect flagged registry ACL: '+name.rsplit('\\',1)[-1],
+                         detail='Recheck collected key permissions; effective access requires the intended user context.',source='registry_acl_review.txt')
         body = _report(root, 'registry_changes.txt')
         for name in re.findall(r'(?m)^\[\d+\]\s+\+\s+(HKEY_(?:LOCAL_MACHINE|CURRENT_USER)\\[^\r\n]+)', body)[:48]:
             # Windows RestartManager, BAM, compatibility and other OS keys
