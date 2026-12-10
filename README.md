@@ -1,6 +1,6 @@
 # WinClientAssess (WCA) — Windows Client Assessment
 
-**Version:** v3.0.0-rc3 (development release) · **Author:** Matthew B. · **Platform:** Windows 11 x64
+**Version:** v3.0.0-rc4 (development release) · **Author:** Matthew B. · **Platform:** Windows 11 x64
 
 WCA is a local Windows thick-client assessment framework for authorized MSI/EXE, MSIX/APPX and portable-application testing. It combines static package review, tester-controlled full installation/runtime observation, scoped filesystem and registry inspection, PE and component analysis, a browser-based Tester Workspace, evidence provenance, and sanitized Client Appendix exports. The web interface is served only on localhost with a session-token URL. WCA never installs or exploits the target for you. This RC introduces automated MSIX/APPX archive-integrity and declared-executable checks; these are package checks, not exploitability validation.
 
@@ -10,7 +10,7 @@ WCA is a local Windows thick-client assessment framework for authorized MSI/EXE,
 
 ## Getting started
 
-1. Extract the v3.0.0-rc3 development branch ZIP to a trusted folder on Windows 11. Do not run inside the ZIP. See [Windows environment setup](docs/windows-environment-setup.md) for Python, 7-Zip, optional Sysinternals and VM preparation.
+1. Extract the v3.0.0-rc4 development branch ZIP to a trusted folder on Windows 11. Do not run inside the ZIP. See [Windows environment setup](docs/windows-environment-setup.md) for Python, 7-Zip, optional Sysinternals and VM preparation.
 2. In Windows PowerShell from the extracted folder, run:
 
 ```powershell
@@ -25,9 +25,18 @@ python .\wca.py
 6. In **Tester Workspace → unified Testing Queue**, inspect case-specific evidence and linked WCR candidates, perform applicable manual checks, and save their independent decisions. Reviewer notes remain optional. Interpretation examples appear beside the relevant procedure steps.
 7. Verify assessment integrity; then export and inspect the sanitized **Client Appendix**. WCA candidates and mitigation observations are not automatically validated vulnerabilities.
 
-See [Automated Validation](docs/automated-validation.md), [MSIX assessment quickstart](docs/msix-assessment.md), [Getting Started](docs/getting-started.md), [GUI Guide](docs/gui-guide.md), [Usage](docs/usage.md), [Methodology](docs/methodology.md), [Structured Secrets](docs/secrets-review.md), [Artifact Policy](docs/artifact-policy.md), and [Troubleshooting](docs/troubleshooting.md).
+See [RC4 security review](docs/rc4-security-review.md), [Automated Validation](docs/automated-validation.md), [MSIX assessment quickstart](docs/msix-assessment.md), [Getting Started](docs/getting-started.md), [GUI Guide](docs/gui-guide.md), [Usage](docs/usage.md), [Methodology](docs/methodology.md), [Structured Secrets](docs/secrets-review.md), [Artifact Policy](docs/artifact-policy.md), and [Troubleshooting](docs/troubleshooting.md).
 
-## What's new in v3.0.0-rc3
+## What's new in v3.0.0-rc4
+
+- Results-first, offline [security review and guidance](docs/rc4-security-review.md); no AI services or network dependency.
+- Consolidated 17 catalog cases plus the existing application-level activity (18 potential activities); previous assessment decisions remain readable.
+- Prioritized filesystem, local storage, registry, DLL/module, component, updater, network and other review points with original reports retained.
+- New TXT evidence: `automated_security_review.txt`, `registry_acl_review.txt`, `memory_security_review.txt`, `methodology_coverage.txt`.
+- Independent consolidated objective outcomes, explicit coverage limitations, and corrected WCR ownership.
+- Serialized placeholder normalization for the secret classifier; independent validation remains tester-controlled.
+
+### Existing RC3 capabilities retained
 
 - Initial Automated Validation Engine integrated into applicable Testing Queue procedures.
 - Explicitly select up to six read-only checks per run: independent retained PE header comparisons, extracted MSIX declaration checks, redacted secret indicator summaries, and existing evidence-scoped Windows metadata inspections.
@@ -66,7 +75,7 @@ The tool runs with elevated rights when required. Protect the local machine, pri
 
 ## Distribution
 
-v3.0.0-rc3 is a source-development branch, not a published tester release. Candidate package names are `WCA-v3.0.0-rc3.zip` and `WCA-v3.0.0-rc3-Tester.zip`. The v2.2.3 asset names below refer to the previous stable distribution.
+v3.0.0-rc4 is a source-development branch, not a published tester release. Candidate package names are `WCA-v3.0.0-rc4.zip` and `WCA-v3.0.0-rc4-Tester.zip`. The v2.2.3 asset names below refer to the previous stable distribution.
 
 
 - **`WCA-v2.2.3-Tester.zip`** — Windows-ready tester package, with application code, setup tools, operational documentation and optional PoC helpers; excludes regression tests and release-development checklists.

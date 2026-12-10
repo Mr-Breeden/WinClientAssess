@@ -134,6 +134,11 @@ def generate_test_cases(assessment_dir: Path, mode="static", installer_suffix=""
             applicable_cases = [c for c in applicable_cases if c["id"] != "TC-UP-001"]
             if not any(c["id"]=="TC-UP-001" for c, _ in excluded):
                 excluded.extend((c, ["No identified updater candidate in collected evidence"]) for c in cases if c["id"]=="TC-UP-001")
+        # Package validation is linked only when the report is actually present.
+        if artifact_path(assessment_dir,"package_manifest.txt").is_file():
+            for c in applicable_cases:
+                if c["id"]=="TC-SG-001":
+                    c["how"] = list(c["how"]) + ["Review package_manifest.txt and run the optional extracted-package consistency check. This is not package signature validation."]
         excluded_count = len(excluded)
 
     width = 96

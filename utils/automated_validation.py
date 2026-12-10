@@ -223,7 +223,7 @@ def _live(row):
     # the interpretation; the existing per-target manual action exposes raw
     # local output when explicitly requested. Never persist it in this summary.
     status = mapping.get(result['status'], 'INCONCLUSIVE')
-    if status == 'OBSERVED' and not str(result.get('output') or '').strip():
+    if status == 'OBSERVED' and (not str(result.get('output') or '').strip() or str(result.get('output')).strip() == 'Command completed but produced no data.'):
         status = 'INCONCLUSIVE'
     return _result(status,
                    str(result.get('interpretation') or 'No security conclusion established.'),

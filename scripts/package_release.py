@@ -40,7 +40,7 @@ CANONICAL_DOCS = {
     "client-appendix.md", "backend-service.md", "gui-guide.md",
     "guided-review.md", "guided-runtime.md", "getting-started.md", "installation.md",
     "attack-surface-coverage.md", "methodology.md", "optional-tools.md",
-    "outputs.md", "msix-assessment.md", "automated-validation.md", "optional-tool-setup.md", "secrets-review.md", "windows-environment-setup.md", "tester-dashboard.md",
+    "outputs.md", "msix-assessment.md", "automated-validation.md", "rc4-security-review.md", "optional-tool-setup.md", "secrets-review.md", "windows-environment-setup.md", "tester-dashboard.md",
     "troubleshooting.md", "usage.md",
 }
 CANONICAL_SCRIPTS = {"package_release.py", "validate_windows.ps1", "install_optional_tools.ps1"}

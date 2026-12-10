@@ -261,7 +261,7 @@ def _raw_checks(root: Path, case: dict) -> list[dict]:
                      title='Inspect registry ACL: ' + name.rsplit('\\', 1)[-1],
                      detail='Inspect key ownership and ACL, not effective access or exploitability.',
                      source='registry_changes.txt')
-    if case_id in ('TC-NW-001', 'TC-IP-001'):
+    if case_id == 'TC-NW-001' or (case_id == 'TC-IP-001' and not case.get('consolidated')):
         body = _report(root, 'network_surface_review.txt')
         for process, pid in re.findall(r'(?m)^\[NW-\d+\]\s+([^\r\n(]+)\s+\(PID\s+(\d+)\)', body)[:12]:
             if 0 < int(pid) < 1_000_000 and re.fullmatch(r'[\w .()\-]{1,140}', process.strip()):

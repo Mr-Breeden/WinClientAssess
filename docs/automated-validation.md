@@ -1,4 +1,6 @@
-# Initial Automated Validation — v3.0.0-rc3
+# Independent Automated Validation — v3.0.0-rc4
+
+RC4 adds an offline security-review layer before independent validation. See [RC4 workflow](rc4-security-review.md). The MSIX consistency check is available under TC-SG-001; TC-IN-001 remains readable in historical assessments.
 
 Open a completed, integrity-verified assessment in Tester Workspace → Testing Queue. Within an applicable TC procedure, expand **Automated Validation (initial engine)**, load available checks, select up to six and run. No check runs automatically on navigation. Download the TXT summary before closing the browser; the engine does not modify the assessment or persist raw live output.
 

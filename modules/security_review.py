@@ -195,6 +195,8 @@ def storage(body):
 
 def registry_path(raw):
     # Accept only explicit, local registry hives and literal subkeys from the differential.
+    if len(raw) > 900:
+        return ''
     match = re.fullmatch(r"(?:Registry::)?(HKEY_LOCAL_MACHINE|HKEY_CURRENT_USER|HKLM:?|HKCU:?)\\([^\r\n\x00]+)", raw, re.I)
     if not match:
         return ""
@@ -205,8 +207,8 @@ def registry_path(raw):
 def registry_acl(paths):
     """Read-only batched Get-Acl on literal keys; no registry value contents."""
     output = {}
-    for start in range(0, len(paths), 50):
-        batch = paths[start:start+50]
+    for start in range(0, len(paths), 20):
+        batch = paths[start:start+20]
         quoted = ",".join("'" + p.replace("'", "''") + "'" for p in batch)
         script = "$paths=@(" + quoted + ")\n" + r"""
 $ErrorActionPreference='Stop'
@@ -267,13 +269,13 @@ def registry(root, body, storage_body, enabled, collector=None):
             lines.append("  ACE: " + clean(ace.get("Identity")) + " | " + clean(ace.get("Rights")) + " | " + clean(ace.get("Type")))
             if grant(ace) and grant(ace)[1]:
                 broad.append(ace_text(ace))
-        if broad and (path.lower().startswith("registry::hkey_local_machine") or SENSITIVE_KEY.search(path)):
+        if broad and (SENSITIVE_KEY.search(path) or (path.casefold() in local and path.lower().startswith("registry::hkey_local_machine"))):
             points.append(point("registry_acl_review.txt", rid, path,
                                 "Broad key modification/control grant in machine-wide or security-relevant registry location; target ownership and actual trusted use remain unverified.",
                                 "; ".join(broad)))
     if enabled and body:
         artifact_path(root, "registry_acl_review.txt").write_text("\n".join(lines)+"\n", encoding="utf-8")
-    return result("Prioritize security-relevant added registry keys and query their DACLs in batches.",
+    return result("Prioritize security-relevant added registry keys and query their DACLs in batches; flag machine-wide target-associated keys or sensitive key families.",
                   "Added keys only; no complete registry value differential, other-user HKCU or alternate view coverage. Routine per-user keys are not weaknesses. Confirm target attribution and deny/inheritance/effective access.",
                   ("registry_acl_review.txt", "registry_changes.txt", "install_changes.txt", "persistence_review.txt", "attack_surface_correlations.txt"),
                   points, reviewed if body else None, missing if body else None, len(paths)-len(selected) if body else None)
@@ -347,6 +349,21 @@ def component(body, privilege_body, prefix, filename, kind, count_label):
         seen.add(rid)
         labels = ("Executable broad-write ACEs", "Parent broad-write ACEs", "Create-file ACEs") if kind=="Service" else ("Executable broad-write", "Parent broad-write", "Working-dir broad-write")
         matches = [(label, int(n)) for label in labels for n in re.findall(r"(?m)^\s*"+re.escape(label)+r"\s*:\s*(\d+)",chunk) if int(n)>0]
+        if kind=="Service":
+            # Inspect only DACL allow ACEs for broad trustee aliases and
+            # service configuration/ownership control rights. Other SDDL
+            # forms and effective access require independent validation.
+            descriptor=chunk.partition("SERVICE SECURITY DESCRIPTOR (SDDL)")[2].partition("UNQUOTED SERVICE PATH CANDIDATES")[0]
+            dacl=re.search(r"D:([\s\S]*?)(?:S:|$)",descriptor)
+            if dacl:
+                for ace in re.findall(r"\(([^()]*)\)",dacl.group(1)):
+                    parts=ace.split(";")
+                    if len(parts)!=6 or parts[0]!="A" or "IO" in parts[1] or parts[5] not in {"WD","AU","BU","IU","AN","S-1-1-0","S-1-5-11","S-1-5-32-545"}:
+                        continue
+                    rights=set(re.findall(r"..",parts[2]))
+                    if rights & {"DC","WD","WO","GA","GW"}:
+                        points.append(point(filename,rid,title,"Service object DACL includes broad configuration or ownership-control rights.",
+                                            "Trustee="+parts[5]+"; rights="+parts[2]))
         if matches and not any(field(chunk,"Executable") and p["target"].casefold()==field(chunk,"Executable").casefold() for p in points):
             points.append(point(filename,rid,title,"Component references broad-write capable resources; verify execution privilege and effective access.",
                                 "; ".join(k+"="+str(v) for k,v in matches)))
@@ -456,7 +473,16 @@ def run_security_review(root, mode, capabilities, *, collector=None):
     for case, item in out.items():
         available=[name for name in item["sources"] if artifact_path(root,name).is_file()]
         count=len(item["points"])
-        state="REVIEW REQUIRED" if count else ("NO MATCHING INDICATORS IN REVIEWED EVIDENCE" if item["reviewed"] is not None and item["reviewed"]>0 else "NO OBSERVATIONS OR NOT COLLECTED")
+        if count:
+            state="REVIEW REQUIRED"
+        elif item["reviewed"] is None:
+            state="SUPPORTING EVIDENCE ONLY / COVERAGE NOT ESTABLISHED" if available else "COLLECTION UNAVAILABLE"
+        elif item["reviewed"] == 0:
+            state="NO REVIEWED EVIDENCE UNITS"
+        else:
+            state="NO MATCHING INDICATORS IN REVIEWED EVIDENCE"
+        if item["unavailable"] or item["omitted"]:
+            state += " / INCOMPLETE COVERAGE"
         lines.extend(["CASE "+case, "State: "+state, "What WCA checked: "+item["check"],
                       "Reviewed evidence units: "+str(item["reviewed"] if item["reviewed"] is not None else "Not established"),
                       "Review points: "+str(count),
